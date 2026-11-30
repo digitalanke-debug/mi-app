@@ -4,19 +4,11 @@ import { useRealtime, useStore, requestNotifications } from '../store.jsx'
 import { api, initials } from '../api.js'
 import { Icon } from './Icons.jsx'
 
+// Menú agrupado por tarea, como los CRM grandes: atender, vender/medir y configurar
 const NAV = [
-  ['/bandeja', 'inbox', 'Bandeja'],
-  ['/pipeline', 'kanban', 'Pipeline'],
-  ['/contactos', 'users', 'Contactos'],
-  ['/dashboard', 'chart', 'Dashboard'],
-  ['/anuncios', 'megaphone', 'Anuncios'],
-  ['/automatizaciones', 'zap', 'Automatizaciones'],
-  ['/difusiones', 'send', 'Difusiones'],
-  ['/agente-ia', 'sparkles', 'Agente IA'],
-  ['/whatsapp', 'wa', 'WhatsApp'],
-  ['/equipo', 'team', 'Equipo'],
-  ['/revision', 'check', 'Revisión'],
-  ['/configuracion', 'settings', 'Configuración'],
+  ['Atención', [['/bandeja', 'inbox', 'Bandeja'], ['/contactos', 'users', 'Contactos'], ['/pipeline', 'kanban', 'Pipeline']]],
+  ['Marketing', [['/anuncios', 'megaphone', 'Anuncios'], ['/medicion', 'gauge', 'Medición'], ['/difusiones', 'send', 'Difusiones'], ['/dashboard', 'chart', 'Dashboard']]],
+  ['Ajustes', [['/automatizaciones', 'zap', 'Automatizaciones'], ['/agente-ia', 'sparkles', 'Agente IA'], ['/whatsapp', 'wa', 'WhatsApp'], ['/equipo', 'team', 'Equipo', true], ['/revision', 'check', 'Revisión', true], ['/configuracion', 'settings', 'Configuración']]],
 ]
 
 /** Revisa cada minuto (y al volver a la pestaña) si se publicó una versión nueva del CRM */
@@ -68,20 +60,24 @@ export default function Layout() {
           {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
         <nav className="nav">
-          {NAV.filter(([p]) => !['/equipo', '/revision'].includes(p) || user.role === 'admin').map(([path, ico, label]) => (
-            <NavLink key={path} to={path} className={({ isActive }) => (isActive ? 'active' : '')}>
-              <Icon name={ico} />{label}
-              {path === '/bandeja' && unread > 0 && <span className="badge">{unread}</span>}
-            </NavLink>
+          {NAV.map(([group, items]) => (
+            <div key={group} className="nav-group">
+              <div className="nav-title">{group}</div>
+              {items.filter(([, , , adminOnly]) => !adminOnly || user.role === 'admin').map(([path, ico, label]) => (
+                <NavLink key={path} to={path} className={({ isActive }) => (isActive ? 'active' : '')}>
+                  <Icon name={ico} />{label}
+                  {path === '/bandeja' && unread > 0 && <span className="badge">{unread}</span>}
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="spacer" />
-        <div className="theme-row"><Icon name={theme === 'dark' ? 'moon' : 'sun'} size={15} /> {theme === 'dark' ? 'Modo oscuro' : 'Modo claro'}
-          <button className="btn btn-ghost btn-sm" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>Cambiar</button></div>
-        <div className="theme-row"><Icon name="bell" size={15} /> Avisos
-          <button className={`toggle ${prefs.notify ? 'on' : ''}`} style={{ marginLeft: 'auto' }} title="Notificaciones de escritorio" onClick={() => setPrefs({ notify: !prefs.notify })} />
-          <button className={`toggle ${prefs.sound ? 'on' : ''}`} title="Sonido" onClick={() => setPrefs({ sound: !prefs.sound })} /></div>
-        {company && <div className="small muted" style={{ padding: '6px 10px 0' }}>Empresa activa: <b style={{ color: company.color }}>{company.name}</b></div>}
+        <div className="prefs">
+          <label className="pref"><Icon name="bell" size={15} /> Avisos en pantalla<button type="button" className={`toggle ${prefs.notify ? 'on' : ''}`} aria-pressed={!!prefs.notify} onClick={() => setPrefs({ notify: !prefs.notify })} /></label>
+          <label className="pref"><Icon name="mic" size={15} /> Sonido de mensajes<button type="button" className={`toggle ${prefs.sound ? 'on' : ''}`} aria-pressed={!!prefs.sound} onClick={() => setPrefs({ sound: !prefs.sound })} /></label>
+          <label className="pref"><Icon name="moon" size={15} /> Modo oscuro<button type="button" className={`toggle ${theme === 'dark' ? 'on' : ''}`} aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} /></label>
+        </div>
         <div className="userbox">
           <div className="avatar sm">{initials(user.name)}</div>
           <div><div className="name">{user.name}</div><div className="role">{user.role === 'admin' ? 'Administrador' : 'Asesor'}</div></div>

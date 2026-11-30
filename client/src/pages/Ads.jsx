@@ -19,12 +19,9 @@ function verdict(a) {
   return ['mid', 'Regular']
 }
 
-const TAB_KEY = 'crm_ads_tab'
-
-export default function Ads() {
+export default function Ads({ initialTab = 'ads' }) {
   const { company } = useStore()
-  const [tab, setTabState] = useState(() => { try { return localStorage.getItem(TAB_KEY) || 'ads' } catch { return 'ads' } })
-  const setTab = (t) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t) } catch {} }
+  const [tab, setTab] = useState(initialTab)
   const tabs = (
     <div className="tabs">
       <button className={tab === 'ads' ? 'active' : ''} onClick={() => setTab('ads')}>Resultados por anuncio</button>

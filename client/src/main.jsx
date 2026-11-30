@@ -35,7 +35,8 @@ function App() {
         <Route path="/difusiones" element={<Broadcasts />} />
         <Route path="/agente-ia" element={<AiAgent />} />
         <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/anuncios" element={<Ads />} />
+        <Route path="/anuncios" element={<Ads key="anuncios" initialTab="ads" />} />
+        <Route path="/medicion" element={<Ads key="medicion" initialTab="measure" />} />
         <Route path="/revision" element={<Checkup />} />
         <Route path="/equipo" element={<Team />} />
         <Route path="/configuracion" element={<Settings />} />

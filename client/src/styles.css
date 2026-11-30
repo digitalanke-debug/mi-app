@@ -1,6 +1,6 @@
 :root {
   --bg: #f6f7f9; --surface: #ffffff; --surface-2: #f3f4f6; --surface-3: #eceef1; --border: #e5e7eb; --border-strong: #d1d5db;
-  --text: #111827; --text-2: #6b7280; --muted: #9ca3af;
+  --text: #111827; --text-2: #4b5563; --muted: #6b7280;
   --primary: #0f766e; --primary-2: #115e59; --primary-soft: #e6f4f2; --primary-ring: rgba(15, 118, 110, .18);
   --success: #15803d; --warn: #b45309; --danger: #b91c1c; --wa: #25d366;
   --sidebar: #fbfbfc; --sidebar-text: #4b5563;
@@ -9,7 +9,7 @@
 }
 :root[data-theme="dark"] {
   --bg: #0f1115; --surface: #161a20; --surface-2: #1d222a; --surface-3: #242a33; --border: #262c36; --border-strong: #353d49;
-  --text: #e6e8ec; --text-2: #9aa3b2; --muted: #6b7484;
+  --text: #e6e8ec; --text-2: #b4bcc8; --muted: #8b94a3;
   --primary: #2dd4bf; --primary-2: #5eead4; --primary-soft: #113a36; --primary-ring: rgba(45, 212, 191, .25);
   --success: #4ade80; --warn: #fbbf24; --danger: #f87171;
   --sidebar: #12151b; --sidebar-text: #aeb6c3;
@@ -39,13 +39,13 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { font-family: var(--font); color: var(--text); background: var(--bg); font-size: 13.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; transition: background .15s, color .15s; }
+body { font-family: var(--font); color: var(--text); background: var(--bg); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; transition: background .15s, color .15s; }
 input, select, textarea { background: var(--surface); }
 .select option { background: var(--surface); color: var(--text); }
 a { color: var(--primary); text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -.015em; }
-h1 { font-size: 20px; } h2 { font-size: 15px; } h3 { font-size: 13px; }
+h1 { font-size: 22px; line-height: 1.25; } h2 { font-size: 16px; } h3 { font-size: 14px; }
 p { margin: 0; }
 svg.ico { flex-shrink: 0; vertical-align: -3px; }
 
@@ -281,7 +281,7 @@ svg.ico { flex-shrink: 0; vertical-align: -3px; }
   .inbox.show-panel .side { display: flex; position: fixed; inset: 0; z-index: 40; }
   .back-btn { display: inline-flex; }
   .chat-head { padding: 8px 10px; gap: 8px; }
-  .chat-head > div:not(.actions) { min-width: 0; flex: 1; }
+  .chat-head > div:not(.actions):not(.avatar) { min-width: 0; flex: 1; }
   .chat-head .title, .chat-head .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .chat-head .actions .select { padding: 6px 8px; }
   .inbox-list .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
@@ -391,3 +391,56 @@ svg.ico { flex-shrink: 0; vertical-align: -3px; }
 /* Número desconectado */
 .down-bar { background: #fef2f2; border-bottom: 1px solid #fecaca; color: #991b1b; padding: 9px 20px; display: flex; align-items: center; gap: 10px; font-size: 13px; }
 :root[data-theme="dark"] .down-bar { background: #3a1a1a; border-color: #5a2626; color: #fca5a5; }
+
+/* ===== Ronda de claridad: botones, tipografía, menú, foco (como HubSpot / Intercom / respond.io) ===== */
+/* Botones: un solo color principal (el de la marca), altura cómoda y texto legible */
+.btn { min-height: 36px; padding: 8px 14px; font-size: 14px; font-weight: 500; border-color: var(--border-strong); color: var(--text); }
+.btn-sm { min-height: 30px; padding: 5px 10px; font-size: 13px; }
+.btn-icon { min-height: 0; padding: 7px; }
+.btn-sm.btn-icon { padding: 5px; }
+.btn-primary, .btn-wa { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.btn-primary:hover, .btn-wa:hover { background: var(--primary-2); border-color: var(--primary-2); }
+:root[data-theme="dark"] .btn-primary, :root[data-theme="dark"] .btn-wa { color: #06201d; }
+.btn-ghost { border-color: transparent; color: var(--text-2); }
+.btn-danger { color: var(--danger); border-color: #fecaca; }
+:root[data-theme="dark"] .btn-danger { border-color: #5a2626; }
+.btn:disabled { opacity: .45; }
+/* Foco visible al usar teclado */
+:where(.btn, a, button, .input, .select, .textarea, .toggle):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+/* Filtros: el activo con el color de la marca */
+.filters button { font-size: 13px; padding: 5px 12px; }
+.filters button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.filters .count { margin-left: 5px; font-size: 11.5px; font-weight: 600; opacity: .8; }
+/* Textos pequeños: mínimo 12px */
+.small { font-size: 12.5px; }
+.chip { font-size: 12px; }
+.field label, .label { font-size: 12.5px; color: var(--text-2); letter-spacing: 0; }
+.table th { font-size: 12px; color: var(--text-2); }
+.kpi .k { font-size: 13px; } .kpi .d { font-size: 12px; }
+.conv-item .time { font-size: 12px; }
+.msg .t { font-size: 11px; }
+/* Menú por secciones */
+.nav { gap: 10px; }
+.nav-group { display: flex; flex-direction: column; gap: 2px; }
+.nav-title { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding: 4px 10px; }
+.nav a { padding: 7px 10px; font-size: 14px; }
+/* Preferencias con nombre */
+.prefs { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.pref { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 13px; color: var(--sidebar-text); cursor: pointer; }
+.pref .toggle { margin-left: auto; }
+/* Bandeja: los chats sin leer resaltan */
+.conv-item.unread .name { font-weight: 700; }
+.conv-item.unread .preview { color: var(--text); font-weight: 500; }
+.conv-item.unread .time { color: var(--primary); font-weight: 600; }
+/* Celular: nada se sale de la pantalla */
+@media (max-width: 800px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .inbox { grid-template-columns: minmax(0, 1fr); }
+  .inbox-list, .chat, .conv-item .body { min-width: 0; }
+  .chat-head > .avatar { flex: 0 0 auto; }
+  .sidebar:not(.open) { box-shadow: none; }
+  .btn { min-height: 40px; }
+  .btn-sm { min-height: 34px; }
+}
+.filters button { white-space: nowrap; flex-shrink: 0; }
+.update-bar { top: auto; bottom: 18px; }

@@ -28,6 +28,15 @@ conversationsRouter.post('/start', requireCompany, async (req, res) => {
   res.json(await startConversation({ companyId: req.companyId, instanceId: Number(instance_id), phone, name, body, user: req.user }))
 })
 
+// Cuántos chats hay en cada filtro de la bandeja
+conversationsRouter.get('/counts', requireCompany, async (req, res) => {
+  const rows = await db('conversations').where({ company_id: req.companyId }).groupBy('status').select('status').count('id as n')
+  const by = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]))
+  const mine = await db('conversations').where({ company_id: req.companyId, status: 'open', assigned_user_id: req.user.id }).count('id as n').first()
+  const unassigned = await db('conversations').where({ company_id: req.companyId, status: 'open' }).whereNull('assigned_user_id').count('id as n').first()
+  res.json({ open: by.open || 0, mine: Number(mine?.n || 0), unassigned: Number(unassigned?.n || 0), pending: by.pending || 0, closed: by.closed || 0 })
+})
+
 // Lista de la bandeja
 conversationsRouter.get('/', requireCompany, async (req, res) => {
   const { status = 'open', assigned, tag, stage, q, mine, ad, limit = 200 } = req.query

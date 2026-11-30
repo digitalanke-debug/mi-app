@@ -30,6 +30,14 @@ export default function Inbox() {
   }, [companyId, filter, q, adFilter])
 
   const load = useCallback(() => companyId && api('/conversations', { params }).then(setList).catch((e) => toast(e.message, 'error')), [companyId, params, toast])
+  // Contadores de cada filtro (se recargan como máximo una vez por segundo)
+  const [counts, setCounts] = useState({})
+  const countsTimer = useRef(null)
+  const loadCounts = useCallback(() => {
+    if (!companyId || countsTimer.current) return
+    countsTimer.current = setTimeout(() => { countsTimer.current = null; api('/conversations/counts', { params: { company_id: companyId } }).then(setCounts).catch(() => {}) }, 1000)
+  }, [companyId])
+  useEffect(() => { if (companyId) api('/conversations/counts', { params: { company_id: companyId } }).then(setCounts).catch(() => {}) }, [companyId])
   useEffect(() => { load() }, [load])
   useEffect(() => {
     if (!companyId) return
@@ -46,6 +54,7 @@ export default function Inbox() {
   })
   useRealtime('conversation:update', (c) => {
     if (c.company_id !== companyId) return
+    loadCounts()
     setList((cur) => {
       const matches = filter === 'all' || (filter === 'mine' ? c.status === 'open' && c.assigned_user_id === user.id : filter === 'unassigned' ? c.status === 'open' && !c.assigned_user_id : c.status === filter)
       const without = cur.filter((x) => x.id !== c.id)
@@ -66,14 +75,14 @@ export default function Inbox() {
             <button className="btn btn-wa btn-icon" title="Nuevo chat: escribirle a un número" aria-label="Nuevo chat" onClick={() => setNewChat(true)}><Icon name="plus" size={17} /></button>
           </div>
           {newChat && <NewChatModal onClose={() => setNewChat(false)} />}
-          <div className="filters">{FILTERS.map(([k, l]) => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>)}</div>
+          <div className="filters">{FILTERS.map(([k, l]) => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}{counts[k] > 0 && <span className="count">{counts[k]}</span>}</button>)}</div>
         </div>
         {adFilter && <div className="ad-filter"><Icon name="megaphone" size={14} /><span>{adFilter === 'any' ? 'Chats que llegaron por anuncios' : `Chats del anuncio: ${search.get('nombre') || adFilter}`}</span>
           <button className="btn btn-ghost btn-sm btn-icon" title="Quitar filtro" onClick={() => setSearch({})}><Icon name="x" size={13} /></button></div>}
         <div className="items">
           {list.length === 0 && <div className="empty">Sin conversaciones</div>}
           {list.map((c) => (
-            <div key={c.id} className={`conv-item ${c.id === selectedId ? 'active' : ''}`} onClick={() => nav(`/bandeja/${c.id}${window.location.search}`)}>
+            <div key={c.id} className={`conv-item ${c.id === selectedId ? 'active' : ''} ${c.unread_count > 0 ? 'unread' : ''}`} onClick={() => nav(`/bandeja/${c.id}${window.location.search}`)}>
               <div className="avatar">{initials(c.contact_name)}</div>
               <div className="body">
                 <div className="top"><span className="name">{c.contact_name || phoneLabel(c.contact_phone, c.contact_jid)}</span><span className="time">{ago(c.last_message_at)}</span></div>

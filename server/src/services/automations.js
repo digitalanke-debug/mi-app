@@ -33,7 +33,11 @@ export async function runActions(auto, ctx) {
       } else if (a.type === 'move_stage') {
         await moveToStageByName(conv.id, conv.company_id, a.stage_name)
       } else if (a.type === 'assign') {
-        if (a.mode === 'round_robin') await assignRoundRobin(conv.id, conv.company_id)
+        if (a.mode === 'round_robin') {
+          // No reasigna un chat que ya tiene asesor (por ejemplo, el que fijó la clasificación por campaña)
+          const cur = await db('conversations').where({ id: conv.id }).first()
+          if (!cur?.assigned_user_id) await assignRoundRobin(conv.id, conv.company_id)
+        }
         else if (a.user_id) await db('conversations').where({ id: conv.id }).update({ assigned_user_id: a.user_id })
       } else if (a.type === 'notify') {
         emitCompany(conv.company_id, 'notification', { conversation_id: conv.id, body: a.body, automation: auto.name })

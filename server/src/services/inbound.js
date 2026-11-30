@@ -7,6 +7,7 @@ import { toPlayableAudio } from './audio.js'
 import { providerFor } from './whatsapp/index.js'
 import { recordAdReferral, pendingGreeting, adLabel } from './adReferrals.js'
 import { handleMenuReply } from './menu.js'
+import { classifyConversation } from './campaignRules.js'
 import { findContactByLid, setContactPhone, resolveHiddenPhone } from './contactIdentity.js'
 
 /**
@@ -104,6 +105,10 @@ export async function handleInbound(inst, { phone, name, body, type = 'text', wa
   }
   emitCompany(company.id, 'message:new', { ...message, company_id: company.id })
   emitCompany(company.id, 'conversation:update', await loadConversation(conv.id))
+
+  // Chat de anuncio: servicio, asesor y etiqueta según el nombre del anuncio, conjunto o campaña
+  try { if (await db('ad_referrals').where({ conversation_id: conv.id }).first()) await classifyConversation(conv.id) }
+  catch (e) { console.error('Clasificación por campaña:', e.message) }
 
   // Respuesta al menú de bienvenida (1, 2, 3… o una palabra clave)
   if (!isNew && conv.menu_state) {

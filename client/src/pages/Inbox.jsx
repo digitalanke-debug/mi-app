@@ -343,6 +343,8 @@ function activityLabel(a) {
   switch (a.type) {
     case 'menu.option': return `Eligió en el menú: ${d.option}. ${d.label}`
     case 'menu.skip': return 'No eligió opción del menú'
+    case 'campaign.rule': return `Clasificado por el anuncio: ${d.service || ''} (regla "${d.pattern}")`
+    case 'conversation.started': return 'Chat iniciado por el equipo'
     case 'outside_hours.notice': return 'Aviso de fuera de horario (en el menú)'
     case 'automation.run': return `Automatización: ${d.automation || ''}`
     case 'conversation.created': return 'Chat nuevo'

@@ -1,4 +1,5 @@
 import { db } from '../db/knex.js'
+import { loadRules, classify } from './campaignRules.js'
 
 /**
  * Medición Meta vs WhatsApp: de las conversaciones que Meta reporta (y cobra) en campañas de clic a WhatsApp,
@@ -40,7 +41,7 @@ export async function adNames(companyId) {
   return names
 }
 
-export async function measurement(companyId, { days = 14, instanceId = null, campaign = null } = {}) {
+export async function measurement(companyId, { days = 14, instanceId = null, campaign = null, service = null } = {}) {
   const company = await db('companies').where({ id: companyId }).first()
   const tz = company.ad_timezone || company.timezone || 'America/Bogota'
   const inactivityMs = (Number(company.measure_inactivity_days) || 7) * DAY
@@ -97,14 +98,17 @@ export async function measurement(companyId, { days = 14, instanceId = null, cam
     if (!ref) ref = greetings.find((g) => !usedGreeting.has(g.id) && g.contact_id === m.contact_id && Math.abs(new Date(g.created_at).getTime() - t) <= 24 * 3600_000 && new Date(g.created_at).getTime() - t <= 10 * 60_000)
     if (ref && ref.origin === 'greeting') usedGreeting.add(ref.id)
     const n = ref?.source_id ? names[ref.source_id] : null
-    events.push({ date, hour, first, from_ad: !!ref, ad_id: ref?.source_id || null, ad_label: n?.ad_name || ref?.headline || (ref?.source_id ? `Anuncio ${ref.source_id}` : null),
+    events.push({ date, hour, first, from_ad: !!ref, ad_id: ref?.source_id || null, ad_name: n?.ad_name || null, headline: ref?.headline || null, ad_label: n?.ad_name || ref?.headline || (ref?.source_id ? `Anuncio ${ref.source_id}` : null),
       adset: n?.adset_name || null, campaign: n?.campaign_name || null, instance_id: m.instance_id, conversation_id: m.conversation_id })
   }
-  const evCampaign = (e) => !campaign || e.campaign === campaign
+  // Filtro por servicio: las reglas de clasificación se aplican a los nombres de anuncio, conjunto y campaña
+  const rules = await loadRules(companyId)
+  const serviceOf = (x) => classify(rules, x)?.rule.service || null
+  const evCampaign = (e) => (!campaign || e.campaign === campaign) && (!service || serviceOf({ ad_name: e.ad_name, adset_name: e.adset, campaign_name: e.campaign, headline: e.headline }) === service)
 
   // 4) Cifras de Meta por día (no se separan por número de WhatsApp)
   const insights = instanceId ? [] : (await db('ad_insights').where({ company_id: companyId }).where('date', '>=', since)).map((r) => ({ ...r, date: toDate(r.date) }))
-    .filter((r) => !campaign || r.campaign_name === campaign)
+    .filter((r) => (!campaign || r.campaign_name === campaign) && (!service || serviceOf(r) === service))
 
   // 5) Cobertura: solo se comparan los días con el número conectado todo el día
   const outages = {}
@@ -175,7 +179,7 @@ export async function measurement(companyId, { days = 14, instanceId = null, cam
   const campaigns = [...new Set((await db('ad_insights').where({ company_id: companyId }).where('date', '>=', since).distinct('campaign_name')).map((r) => r.campaign_name).filter(Boolean))].sort()
   return {
     timezone: tz, inactivity_days: Number(company.measure_inactivity_days) || 7, measuring_since: firstDate, today,
-    days: rows, totals: t, verdict, by_adset: byAdset, today_hours: hours, campaigns,
+    days: rows, totals: t, verdict, by_adset: byAdset, today_hours: hours, campaigns, services: [...new Set(rules.map((r) => r.service).filter(Boolean))].sort(),
     instances: (await db('whatsapp_instances').where({ company_id: companyId })).map((i) => ({ id: i.id, name: i.name, status: i.status })),
     meta: { status: meta?.status || 'disconnected', last_sync_at: meta?.last_sync_at || null, last_error: meta?.last_error || null },
   }

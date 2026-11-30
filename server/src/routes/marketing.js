@@ -3,6 +3,8 @@ import { db, now } from '../db/knex.js'
 import { requireCompany, requireAdmin } from '../auth.js'
 import { backfillAdReferrals } from '../services/adBackfill.js'
 import { measurement, adNames } from '../services/measurement.js'
+import { loadRules, classify, classifyExisting } from '../services/campaignRules.js'
+import { canAccessCompany } from '../auth.js'
 
 export const marketingRouter = Router()
 
@@ -192,7 +194,7 @@ marketingRouter.post('/ads/backfill', requireCompany, requireAdmin, async (req, 
 // ---- Medición Meta vs WhatsApp ----
 marketingRouter.get('/measurement', requireCompany, async (req, res) => {
   const days = Math.min(Math.max(Number(req.query.days) || 14, 1), 90)
-  res.json(await measurement(req.companyId, { days, instanceId: req.query.instance_id ? Number(req.query.instance_id) : null, campaign: req.query.campaign || null }))
+  res.json(await measurement(req.companyId, { days, instanceId: req.query.instance_id ? Number(req.query.instance_id) : null, campaign: req.query.campaign || null, service: req.query.service || null }))
 })
 marketingRouter.patch('/measurement/settings', requireCompany, requireAdmin, async (req, res) => {
   const d = Number(req.body?.inactivity_days)
@@ -200,6 +202,56 @@ marketingRouter.patch('/measurement/settings', requireCompany, requireAdmin, asy
   await db('companies').where({ id: req.companyId }).update({ measure_inactivity_days: d })
   res.json({ ok: true })
 })
+
+// ---- Clasificación por nombre de anuncio, conjunto o campaña ----
+marketingRouter.get('/campaign-rules', requireCompany, async (req, res) => {
+  const rules = await loadRules(req.companyId)
+  // Nombres de anuncios recientes y cómo se clasifican, para revisar las reglas
+  const names = await adNames(req.companyId)
+  const seen = (await db('ad_referrals').where({ company_id: req.companyId }).whereNotNull('source_id').where('created_at', '>', new Date(Date.now() - 60 * 86400_000).toISOString())
+    .groupBy('source_id').select('source_id').count('id as n').max('headline as headline')).map((r) => ({ ad_id: r.source_id, chats: Number(r.n), headline: r.headline }))
+  const fromInsights = (await db('ad_insights').where({ company_id: req.companyId }).where('date', '>=', new Date(Date.now() - 60 * 86400_000).toISOString().slice(0, 10)).distinct('ad_id')).map((r) => r.ad_id)
+  const ids = [...new Set([...seen.map((s) => s.ad_id), ...fromInsights])]
+  const ads = ids.map((id) => {
+    const n = names[id] || {}
+    const s = seen.find((x) => x.ad_id === id)
+    const hit = classify(rules, { ...n, headline: s?.headline })
+    return { ad_id: id, ad_name: n.ad_name || null, adset_name: n.adset_name || null, campaign_name: n.campaign_name || null, headline: s?.headline || null, chats: s?.chats || 0,
+      service: hit?.rule.service || null, rule_id: hit?.rule.id || null, level: hit?.level || null }
+  }).sort((a, b) => b.chats - a.chats)
+  res.json({ rules, ads })
+})
+marketingRouter.post('/campaign-rules', requireCompany, requireAdmin, async (req, res) => {
+  const { pattern, service, assign_user_id, tag } = req.body || {}
+  if (!String(pattern || '').trim()) return res.status(400).json({ error: 'Escribe el texto o código a buscar en el nombre' })
+  if (!String(service || '').trim() && !assign_user_id && !tag) return res.status(400).json({ error: 'Elige al menos un servicio, un asesor o una etiqueta' })
+  const last = await db('campaign_rules').where({ company_id: req.companyId }).max('position as p').first()
+  const [row] = await db('campaign_rules').insert({ company_id: req.companyId, pattern: String(pattern).trim(), service: String(service || '').trim() || null,
+    assign_user_id: assign_user_id ? Number(assign_user_id) : null, tag: tag || null, position: (Number(last?.p) || 0) + 1 }).returning('id')
+  res.json(await db('campaign_rules').where({ id: row.id ?? row }).first())
+})
+marketingRouter.patch('/campaign-rules/:id', requireAdmin, async (req, res) => {
+  const rule = await db('campaign_rules').where({ id: req.params.id }).first()
+  if (!rule || !(await canAccessCompany(req.user, rule.company_id))) return res.status(404).json({ error: 'No existe' })
+  const { move } = req.body || {}
+  if (move === 'up' || move === 'down') {
+    const list = await loadRules(rule.company_id)
+    const i = list.findIndex((r) => r.id === rule.id), j = move === 'up' ? i - 1 : i + 1
+    if (j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; for (const [k, r] of list.entries()) await db('campaign_rules').where({ id: r.id }).update({ position: k }) }
+  }
+  res.json({ ok: true })
+})
+marketingRouter.delete('/campaign-rules/:id', requireAdmin, async (req, res) => {
+  const rule = await db('campaign_rules').where({ id: req.params.id }).first()
+  if (!rule || !(await canAccessCompany(req.user, rule.company_id))) return res.status(404).json({ error: 'No existe' })
+  await db('campaign_rules').where({ id: rule.id }).del()
+  res.json({ ok: true })
+})
+marketingRouter.post('/campaign-rules/test', requireCompany, async (req, res) => {
+  const hit = classify(await loadRules(req.companyId), { ad_name: req.body?.name })
+  res.json(hit ? { service: hit.rule.service, pattern: hit.rule.pattern, rule_id: hit.rule.id } : { service: null })
+})
+marketingRouter.post('/campaign-rules/apply', requireCompany, requireAdmin, async (req, res) => res.json(await classifyExisting(req.companyId)))
 
 // ---- Meta Ads (gasto y nombre de cada anuncio) ----
 const metaSafe = (row) => {

@@ -115,7 +115,11 @@ export async function recordGreetingAd(inst, { phone, jid, lid, ad, waMessageId 
   // El cliente escribió un momento antes que el saludo: su mensaje queda ligado a este anuncio
   if (contact && conv && !ref.message_id) {
     const recent = await db('messages').where({ conversation_id: conv.id, direction: 'in' }).where('created_at', '>', new Date(Date.now() - 10 * 60_000).toISOString()).orderBy('created_at').first()
-    if (recent) await db('ad_referrals').where({ id: ref.id }).update({ message_id: recent.id, used_at: new Date().toISOString() })
+    if (recent) {
+      await db('ad_referrals').where({ id: ref.id }).update({ message_id: recent.id, used_at: new Date().toISOString() })
+      const { classifyConversation } = await import('./campaignRules.js')
+      await classifyConversation(conv.id).catch((e) => console.error('Clasificación por campaña:', e.message))
+    }
   }
   return ref
 }

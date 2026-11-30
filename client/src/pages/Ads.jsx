@@ -4,6 +4,7 @@ import { useStore } from '../store.jsx'
 import { api, fmtMoney, fmtDate, mediaSrc, adTitle, PLATFORM_LABEL } from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import Measurement from './Measurement.jsx'
+import CampaignRules from './CampaignRules.jsx'
 
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—')
 
@@ -28,6 +29,14 @@ export default function Ads() {
     <div className="tabs">
       <button className={tab === 'ads' ? 'active' : ''} onClick={() => setTab('ads')}>Resultados por anuncio</button>
       <button className={tab === 'measure' ? 'active' : ''} onClick={() => setTab('measure')}>Meta vs WhatsApp</button>
+      <button className={tab === 'rules' ? 'active' : ''} onClick={() => setTab('rules')}>Clasificación</button>
+    </div>
+  )
+  if (tab === 'rules') return (
+    <div className="page">
+      <div className="page-head"><div><h1>Anuncios · {company?.name}</h1><div className="sub">El chat llega con su servicio (y asesor) según el nombre del anuncio, el conjunto o la campaña.</div></div></div>
+      {tabs}
+      <CampaignRules />
     </div>
   )
   if (tab === 'measure') return (

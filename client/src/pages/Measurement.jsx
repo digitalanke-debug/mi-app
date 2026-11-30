@@ -14,8 +14,9 @@ export default function Measurement() {
   const [days, setDays] = useState(14)
   const [campaign, setCampaign] = useState('')
   const [instanceId, setInstanceId] = useState('')
+  const [service, setService] = useState('')
   const [d, setD] = useState(null)
-  const load = useCallback(() => companyId && api('/marketing/measurement', { params: { company_id: companyId, days, campaign, instance_id: instanceId } }).then(setD).catch((e) => toast(e.message, 'error')), [companyId, days, campaign, instanceId, toast])
+  const load = useCallback(() => companyId && api('/marketing/measurement', { params: { company_id: companyId, days, campaign, instance_id: instanceId, service } }).then(setD).catch((e) => toast(e.message, 'error')), [companyId, days, campaign, instanceId, service, toast])
   useEffect(() => { setD(null); load() }, [load])
   const exportCsv = () => {
     const head = ['Día', 'Cobertura', 'Meta: conversaciones', 'Meta: nuevos contactos', 'WhatsApp desde anuncios: conversaciones', 'WhatsApp desde anuncios: nuevos', 'Desfase', 'Desfase %', 'WhatsApp total: conversaciones', 'WhatsApp total: nuevos', 'Sin origen identificado', 'Gasto']
@@ -36,6 +37,7 @@ export default function Measurement() {
       <div className="row">
         <div className="filters">{[7, 14, 30].map((x) => <button key={x} className={days === x ? 'active' : ''} onClick={() => setDays(x)}>Últimos {x} días</button>)}</div>
         <select className="select" style={{ width: 'auto' }} value={campaign} onChange={(e) => setCampaign(e.target.value)}><option value="">Todas las campañas</option>{d.campaigns.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+        {d.services.length > 0 && <select className="select" style={{ width: 'auto' }} value={service} onChange={(e) => setService(e.target.value)}><option value="">Todos los servicios</option>{d.services.map((s) => <option key={s} value={s}>{s}</option>)}</select>}
         <select className="select" style={{ width: 'auto' }} value={instanceId} onChange={(e) => setInstanceId(e.target.value)}><option value="">Todos los números</option>{d.instances.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select>
         <button className="btn btn-sm" style={{ marginLeft: 'auto' }} onClick={exportCsv}><Icon name="download" size={14} /> Exportar CSV</button>
       </div>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store.jsx'
 import { api, fmtMoney, fmtDate, mediaSrc, adTitle, PLATFORM_LABEL } from '../api.js'
 import { Icon } from '../components/Icons.jsx'
+import Measurement from './Measurement.jsx'
 
 const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—')
 
@@ -17,7 +18,29 @@ function verdict(a) {
   return ['mid', 'Regular']
 }
 
+const TAB_KEY = 'crm_ads_tab'
+
 export default function Ads() {
+  const { company } = useStore()
+  const [tab, setTabState] = useState(() => { try { return localStorage.getItem(TAB_KEY) || 'ads' } catch { return 'ads' } })
+  const setTab = (t) => { setTabState(t); try { localStorage.setItem(TAB_KEY, t) } catch {} }
+  const tabs = (
+    <div className="tabs">
+      <button className={tab === 'ads' ? 'active' : ''} onClick={() => setTab('ads')}>Resultados por anuncio</button>
+      <button className={tab === 'measure' ? 'active' : ''} onClick={() => setTab('measure')}>Meta vs WhatsApp</button>
+    </div>
+  )
+  if (tab === 'measure') return (
+    <div className="page">
+      <div className="page-head"><div><h1>Anuncios · {company?.name}</h1><div className="sub">De las conversaciones que Meta reporta (y cobra), ¿cuántas llegan de verdad al WhatsApp?</div></div></div>
+      {tabs}
+      <Measurement />
+    </div>
+  )
+  return <AdsByAd tabs={tabs} />
+}
+
+function AdsByAd({ tabs }) {
   const { companyId, company, user, toast } = useStore()
   const nav = useNavigate()
   const [days, setDays] = useState(30)
@@ -38,7 +61,7 @@ export default function Ads() {
     try { const r = await api('/marketing/ads/backfill', { method: 'POST', body: { company_id: companyId } }); toast(`Se revisaron ${r.scanned} mensajes: ${r.recorded} chats nuevos con anuncio identificado`, r.recorded ? 'success' : 'warn'); load() }
     catch (e) { toast(e.message, 'error') } finally { setBusy(null) }
   }
-  if (!d) return <div className="page"><div className="empty">Cargando…</div></div>
+  if (!d) return <div className="page">{tabs}<div className="empty">Cargando…</div></div>
   const t = d.totals
   const connected = d.meta.status === 'connected'
   return (
@@ -51,6 +74,7 @@ export default function Ads() {
           {user.role === 'admin' && d.meta.status !== 'disconnected' && <button className="btn" disabled={busy === 'sync'} onClick={syncMeta}><Icon name="sync" size={15} /> {busy === 'sync' ? 'Sincronizando…' : 'Actualizar gasto de Meta'}</button>}
         </div>
       </div>
+      {tabs}
 
       <div className="grid-4">
         <div className="card kpi"><div className="v">{t.conversations}</div><div className="k">Chats nuevos</div><div className="d">todos los orígenes</div></div>

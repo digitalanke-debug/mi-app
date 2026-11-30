@@ -372,3 +372,22 @@ svg.ico { flex-shrink: 0; vertical-align: -3px; }
 .voice audio { height: 40px; flex: 1; min-width: 0; }
 .voice .rate { min-width: 46px; justify-content: center; font-variant-numeric: tabular-nums; }
 .missing-media { margin: 2px 0; }
+
+/* Medición Meta vs WhatsApp */
+.verdict-card { border-left: 4px solid var(--border-strong); }
+.verdict-card.good { border-left-color: var(--success); } .verdict-card.mid { border-left-color: #d97706; } .verdict-card.bad { border-left-color: var(--danger); }
+.verdict-card .verdict { font-size: 13px; padding: 3px 10px; }
+.measure-table th.num, .measure-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.measure-table tr.dim td { color: var(--muted); }
+.measure-table tr.dim td b { color: var(--text-2); }
+.hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 4px; align-items: end; height: 120px; }
+.hours .h { display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+.hours .bar { flex: 1; width: 100%; display: flex; align-items: flex-end; }
+.hours .all { width: 100%; background: var(--surface-3); border-radius: 3px 3px 0 0; display: flex; align-items: flex-end; min-height: 1px; }
+.hours .ad { width: 100%; background: #6366f1; border-radius: 3px 3px 0 0; }
+.hours .lbl { font-size: 10px; color: var(--muted); }
+.legend { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
+.legend.ad { background: #6366f1; } .legend.all { background: var(--surface-3); border: 1px solid var(--border); }
+/* Número desconectado */
+.down-bar { background: #fef2f2; border-bottom: 1px solid #fecaca; color: #991b1b; padding: 9px 20px; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+:root[data-theme="dark"] .down-bar { background: #3a1a1a; border-color: #5a2626; color: #fca5a5; }

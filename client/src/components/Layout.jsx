@@ -39,6 +39,11 @@ export default function Layout() {
   const { user, companies, company, companyId, setCompanyId, logout, toasts, theme, setTheme, prefs, setPrefs } = useStore()
   const [unread, setUnread] = useState(0)
   const newVersion = useNewVersion()
+  // Números de WhatsApp de la empresa activa que se cayeron (ya habían estado conectados)
+  const [down, setDown] = useState([])
+  const loadDown = () => companyId && api('/whatsapp/instances', { params: { company_id: companyId } }).then((l) => setDown(l.filter((i) => i.provider === 'evolution' && i.status !== 'connected' && i.first_connected_at))).catch(() => {})
+  useEffect(() => { loadDown() }, [companyId])
+  useRealtime('instance:update', (i) => { if (i.company_id === companyId) loadDown() })
   const [open, setOpen] = useState(false)
   const loc = useLocation()
   useEffect(() => { setOpen(false) }, [loc.pathname])
@@ -83,7 +88,10 @@ export default function Layout() {
           <button className="btn btn-ghost btn-sm btn-icon" title="Salir" onClick={logout}><Icon name="logout" size={16} /></button>
         </div>
       </aside>
-      <main className="main"><Outlet /></main>
+      <main className="main">
+        {down.length > 0 && !loc.pathname.startsWith('/whatsapp') && <div className="down-bar"><Icon name="alert" size={16} /><span><b>{down.map((i) => i.name).join(', ')}</b> {down.length > 1 ? 'están desconectados' : 'está desconectado'} de WhatsApp: no {down.length > 1 ? 'reciben' : 'recibe'} mensajes.</span><NavLink to="/whatsapp" className="btn btn-sm" style={{ marginLeft: 'auto' }}>Volver a conectar</NavLink></div>}
+        <Outlet />
+      </main>
       {newVersion && <div className="update-bar" role="status">Hay una versión nueva del CRM<button className="btn btn-sm" onClick={() => window.location.reload()}><Icon name="refresh" size={14} /> Recargar</button></div>}
       <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
     </div>

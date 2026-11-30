@@ -29,8 +29,9 @@ const webhookConfig = (inst) => ({ enabled: true, url: `${config.evolution.webho
 // Destino para Evolution: un jid completo (p. ej. 123@lid) se respeta; un teléfono se deja en dígitos
 const toNumber = (target) => (String(target).includes('@') ? String(target) : String(target).replace(/\D/g, ''))
 
-// Ignora grupos y pide a WhatsApp el historial completo al vincular (para poder importarlo)
-const INSTANCE_SETTINGS = { rejectCall: false, msgCall: '', groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: true }
+// Ignora grupos y pide a WhatsApp solo el historial reciente al vincular: con el completo, en números con muchos chats
+// el celular se queda "Iniciando sesión" y WhatsApp quita el vínculo (error 401)
+const INSTANCE_SETTINGS = { rejectCall: false, msgCall: '', groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: false }
 
 export async function ensureSettings(inst) {
   return api(`/settings/set/${inst.instance_key}`, { method: 'POST', body: INSTANCE_SETTINGS })
@@ -139,8 +140,18 @@ export async function syncEvolutionStatus(inst) {
 }
 
 async function updateInstance(id, patch) {
+  const before = await db('whatsapp_instances').where({ id }).first()
+  if (patch.status === 'connected' && !before?.first_connected_at) patch.first_connected_at = now()
   await db('whatsapp_instances').where({ id }).update(patch)
   const inst = await db('whatsapp_instances').where({ id }).first()
+  // Historial de conexión (para la medición) y aviso al equipo si el número se cae
+  if (patch.status && before && patch.status !== before.status && ['connected', 'disconnected'].includes(patch.status)) {
+    await db('whatsapp_instance_events').insert({ instance_id: id, status: patch.status, at: now() })
+    if (patch.status === 'disconnected' && before.status === 'connected') {
+      emitCompany(inst.company_id, 'notification', { body: `⚠️ El número "${inst.name}" se desconectó de WhatsApp: no está recibiendo mensajes. Hay que volver a escanear el QR en la pantalla WhatsApp.` })
+      console.warn(`Número desconectado: ${inst.name} (${inst.instance_key})`)
+    }
+  }
   emitCompany(inst.company_id, 'instance:update', publicInstance(inst))
   return inst
 }
@@ -269,7 +280,13 @@ export const evolutionProvider = {
     }
     if (event === 'MESSAGES_UPSERT') {
       const items = Array.isArray(data) ? data : [data]
-      return items.filter((m) => m?.key && !m.key.fromMe && !m.key.remoteJid?.endsWith('@g.us')).map((m) => {
+      const out = []
+      // Saludo automático del anuncio: sale a nombre de la empresa (fromMe) y a veces es el que trae la tarjeta
+      for (const m of items.filter((x) => x?.key?.fromMe && !x.key.remoteJid?.endsWith('@g.us'))) {
+        const ad = adFromEvolution(m)
+        if (ad) out.push({ kind: 'greeting', phone: phoneFromKey(m.key) || m.key.remoteJid.split('@')[0], jid: phoneFromKey(m.key) ? `${phoneFromKey(m.key)}@s.whatsapp.net` : m.key.remoteJid, lid: lidFromKey(m.key), ad, waMessageId: m.key.id })
+      }
+      return out.concat(items.filter((m) => m?.key && !m.key.fromMe && !m.key.remoteJid?.endsWith('@g.us')).map((m) => {
         const msg = m.message || {}
         const desc = describeEvolutionMessage(m)
         // En medios el texto es el pie de foto (vacío si no hay); la etiqueta [imagen] solo se usa en el historial importado
@@ -289,7 +306,7 @@ export const evolutionProvider = {
           adReferral: ad ? { source: 'meta_ads', campaign: adLabel(ad), ad } : null,
           media: mediaMsg ? { base64: m.message?.base64 || m.base64 || null, mime: mediaMsg.mimetype || '', name: mediaMsg.fileName || null } : null,
         }
-      })
+      }))
     }
     return null
   },

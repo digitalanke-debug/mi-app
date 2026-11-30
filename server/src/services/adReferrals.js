@@ -71,7 +71,7 @@ async function keepImage(ad) {
  * Registra de qué anuncio llegó un mensaje. No duplica (mismo mensaje de WhatsApp).
  * También marca el contacto como Meta Ads si no tenía un origen pagado.
  */
-export async function recordAdReferral({ companyId, contactId, conversationId, messageId = null, waMessageId = null, ad, createdAt = null }) {
+export async function recordAdReferral({ companyId, contactId = null, conversationId = null, messageId = null, waMessageId = null, ad, createdAt = null, origin = 'customer', phone = null, waJid = null }) {
   if (!ad) return null
   if (waMessageId) {
     const dup = await db('ad_referrals').where({ company_id: companyId, wa_message_id: waMessageId }).first()
@@ -81,9 +81,10 @@ export async function recordAdReferral({ companyId, contactId, conversationId, m
     company_id: companyId, contact_id: contactId, conversation_id: conversationId, message_id: messageId, wa_message_id: waMessageId,
     platform: ad.platform, source_type: ad.source_type, source_id: ad.source_id, headline: ad.headline, body: ad.body, source_url: ad.source_url,
     thumbnail_url: await keepImage(ad), media_type: ad.media_type, ctwa_clid: ad.ctwa_clid, ...(createdAt ? { created_at: createdAt } : {}),
+    origin, phone, wa_jid: waJid, used_at: origin === 'customer' ? (createdAt || new Date().toISOString()) : null,
   }
   const [r] = await db('ad_referrals').insert(row).returning('id')
-  const contact = await db('contacts').where({ id: contactId }).first()
+  const contact = contactId ? await db('contacts').where({ id: contactId }).first() : null
   if (contact && (contact.source === 'organico' || !contact.source)) await db('contacts').where({ id: contactId }).update({ source: 'meta_ads', campaign: adLabel(ad).slice(0, 250) })
   return db('ad_referrals').where({ id: r.id ?? r }).first()
 }
@@ -95,4 +96,38 @@ export async function adsByConversation(conversationIds) {
   const out = {}
   for (const r of rows) (out[r.conversation_id] = out[r.conversation_id] || []).push(r)
   return out
+}
+
+const GREETING_TTL_MS = 24 * 3600_000
+
+/**
+ * Saludo automático del anuncio (sale a nombre de la empresa, fromMe). Muchas veces la tarjeta del anuncio llega ahí
+ * y no en el mensaje del cliente. Se guarda pendiente por 24 horas hasta que el cliente escriba.
+ */
+export async function recordGreetingAd(inst, { phone, jid, lid, ad, waMessageId }) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  const contact = await db('contacts').where({ company_id: inst.company_id }).where((b) => {
+    if (digits) b.orWhere('phone', digits)
+    for (const j of [jid, lid].filter(Boolean)) b.orWhere('wa_jid', j).orWhere('wa_lid', j)
+  }).first()
+  const conv = contact ? await db('conversations').where({ contact_id: contact.id }).orderBy('id', 'desc').first() : null
+  const ref = await recordAdReferral({ companyId: inst.company_id, contactId: contact?.id || null, conversationId: conv?.id || null, waMessageId, ad, origin: 'greeting', phone: digits || null, waJid: lid || jid || null })
+  // El cliente escribió un momento antes que el saludo: su mensaje queda ligado a este anuncio
+  if (contact && conv && !ref.message_id) {
+    const recent = await db('messages').where({ conversation_id: conv.id, direction: 'in' }).where('created_at', '>', new Date(Date.now() - 10 * 60_000).toISOString()).orderBy('created_at').first()
+    if (recent) await db('ad_referrals').where({ id: ref.id }).update({ message_id: recent.id, used_at: new Date().toISOString() })
+  }
+  return ref
+}
+
+/** Saludo pendiente (últimas 24 h) para esta persona, si lo hay */
+export async function pendingGreeting(companyId, { phone, jid, lid, contactId }) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  return db('ad_referrals').where({ company_id: companyId, origin: 'greeting' }).whereNull('used_at')
+    .where('created_at', '>', new Date(Date.now() - GREETING_TTL_MS).toISOString())
+    .where((b) => {
+      if (contactId) b.orWhere('contact_id', contactId)
+      if (digits) b.orWhere('phone', digits)
+      for (const j of [jid, lid].filter(Boolean)) b.orWhere('wa_jid', j)
+    }).orderBy('created_at', 'desc').first()
 }

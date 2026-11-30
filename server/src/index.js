@@ -85,8 +85,8 @@ setInterval(broadcastTick, 3000) // difusiones: un mensaje cada 20-45 s por difu
 setInterval(() => checkInactivity().catch((e) => console.error('inactivity:', e.message)), 60_000)
 // Notas de voz guardadas en OGG: se convierten a MP3 una vez al arrancar (se escuchan también en iPhone y Mac)
 setTimeout(() => convertStoredVoiceNotes().then((r) => r.converted && console.log(`Notas de voz convertidas a MP3: ${r.converted}`)).catch((e) => console.warn('notas de voz:', e.message)), 30_000)
-// Gasto y nombres de los anuncios de Meta: cada 6 horas
-setInterval(() => syncAllMetaAds().catch((e) => console.warn('Meta Ads:', e.message)), 6 * 3600_000)
+// Cifras de los anuncios de Meta: cada hora (relee los últimos 3 días, que Meta todavía corrige)
+setInterval(() => syncAllMetaAds().catch((e) => console.warn('Meta Ads:', e.message)), 3600_000)
 
 // WhatsApp por QR: al arrancar repara el webhook de cada número y cada 15 s sincroniza su estado real
 if (config.whatsappProvider === 'evolution') {

@@ -4,6 +4,7 @@ import { useRealtime, useStore } from '../store.jsx'
 import { api, ago, fmtDate, fmtDateTime, fmtTime, initials, SOURCE_LABEL, getToken, phoneLabel, isHiddenPhone, mediaSrc, adTitle, PLATFORM_LABEL } from '../api.js'
 import { Icon } from '../components/Icons.jsx'
 import NewChatModal from '../components/NewChat.jsx'
+import AppointmentModal, { STATUS as APPT_STATUS, timeLabel, dayLabel } from '../components/AppointmentModal.jsx'
 import { Modal } from '../components/Layout.jsx'
 
 const FILTERS = [['open', 'Abiertas'], ['mine', 'Mías'], ['waiting', 'Sin responder'], ['unassigned', 'Sin asignar'], ['snoozed', 'Pospuestas'], ['pending', 'Pendientes'], ['closed', 'Cerradas'], ['all', 'Todas']]
@@ -437,6 +438,7 @@ function SidePanel({ data, meta, patch, reload, onClose }) {
         <h3><Icon name="megaphone" size={13} /> Anuncio de origen</h3>
         {ads.map((a) => <AdCard key={a.id} ad={a} compact />)}
       </div>}
+      <ClientAppointments contact={contact} conv={c} />
       <div className="sec">
         <h3><Icon name="phone" size={13} /> Teléfono</h3>
         <div className="row">
@@ -495,11 +497,46 @@ function SidePanel({ data, meta, patch, reload, onClose }) {
   )
 }
 
+/** Citas del cliente en el panel del chat, con botón para agendar */
+function ClientAppointments({ contact, conv }) {
+  const { companyId, company } = useStore()
+  const [list, setList] = useState([])
+  const [lawyers, setLawyers] = useState([])
+  const [modal, setModal] = useState(null)
+  const load = useCallback(() => api('/calendar/appointments', { params: { company_id: companyId, contact_id: contact.id } }).then(setList).catch(() => {}), [companyId, contact.id])
+  useEffect(() => { load(); api('/calendar/lawyers', { params: { company_id: companyId } }).then(setLawyers).catch(() => {}) }, [load, companyId])
+  useRealtime('appointment:update', (a) => { if (!a.contact_id || a.contact_id === contact.id) load() })
+  const now = Date.now()
+  const upcoming = list.filter((a) => new Date(a.ends_at) > now && a.status !== 'cancelada').reverse()
+  const past = list.filter((a) => !upcoming.includes(a)).slice(0, 3)
+  return (
+    <div className="sec">
+      <h3><Icon name="calendar" size={13} /> Citas</h3>
+      {[...upcoming, ...past].map((a) => <div key={a.id} className={`appt-mini ${new Date(a.ends_at) < now ? 'past' : ''}`} onClick={() => setModal({ appointment: a })}>
+        <span className="bar" style={{ background: a.lawyer_color }} />
+        <div style={{ flex: 1, minWidth: 0 }}><b>{(dayLabel(a.starts_at, company).charAt(0).toUpperCase() + dayLabel(a.starts_at, company).slice(1))}, {timeLabel(a.starts_at, company)}</b><div className="small muted">{a.lawyer_name}{a.service ? ` · ${a.service}` : ''}</div></div>
+        <span className={`chip st ${APPT_STATUS[a.status]?.[1]}`}>{APPT_STATUS[a.status]?.[0]}</span>
+      </div>)}
+      {lawyers.length === 0 ? <a className="btn btn-sm" href="/agenda"><Icon name="calendar" size={14} /> Configurar la agenda</a>
+        : <button className="btn btn-sm" onClick={() => setModal({ initial: { conversation_id: conv.id, contact: { id: contact.id, name: contact.name, phone: contact.phone }, service: conv.service || '' } })}><Icon name="plus" size={14} /> Agendar cita</button>}
+      {modal && <AppointmentModal lawyers={lawyers} initial={modal.initial} appointment={modal.appointment} onClose={() => setModal(null)} onSaved={() => { setModal(null); load() }} />}
+    </div>
+  )
+}
+
 /** Texto legible para el historial de actividad del chat */
 function activityLabel(a) {
   let d = {}
   try { d = typeof a.data === 'string' ? JSON.parse(a.data) : a.data || {} } catch {}
   switch (a.type) {
+    case 'appointment.created': return `Cita agendada: ${d.when || ''}${d.lawyer ? ` con ${d.lawyer}` : ''}`
+    case 'appointment.moved': return `Cita reprogramada: ${d.when || ''}`
+    case 'appointment.cancelled': return 'Cita cancelada'
+    case 'appointment.confirmada': return 'Cita confirmada'
+    case 'appointment.realizada': return 'Cita realizada'
+    case 'appointment.no_asistio': return 'No asistió a la cita'
+    case 'appointment.updated': case 'appointment.agendada': return 'Cita actualizada'
+    case 'appointment.reminder': return 'Recordatorio de cita enviado al cliente'
     case 'snooze.set': return `Pospuesto hasta ${whenLabel(d.until)}${d.note ? `: ${d.note}` : ''}`
     case 'snooze.cancel': return 'Recordatorio quitado'
     case 'snooze.woke': return `Sonó el recordatorio${d.note ? `: ${d.note}` : ''}`

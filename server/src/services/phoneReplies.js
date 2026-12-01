@@ -55,7 +55,7 @@ export async function recordPhoneReply(inst, { phone, jid, lid, body, type = 'te
   }).returning('id')
   const patch = { last_message_at: ts > (conv.last_message_at || '') ? ts : conv.last_message_at, last_outbound_at: ts }
   if (!automatic) {
-    Object.assign(patch, { last_human_at: ts, reminded_at: null, menu_state: null, unread_count: 0 })
+    Object.assign(patch, { last_human_at: ts, reminded_at: null, menu_state: null, unread_count: 0, read_synced_at: now() })
     if (!conv.first_response_at) patch.first_response_at = ts
   }
   await db('conversations').where({ id: conv.id }).update(patch)

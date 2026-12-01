@@ -8,7 +8,7 @@ import NotificationBell from './NotificationBell.jsx'
 
 // Menú agrupado por tarea, como los CRM grandes: atender, vender/medir y configurar
 const NAV = [
-  ['Atención', [['/bandeja', 'inbox', 'Bandeja'], ['/contactos', 'users', 'Contactos'], ['/pipeline', 'kanban', 'Pipeline']]],
+  ['Atención', [['/bandeja', 'inbox', 'Bandeja'], ['/agenda', 'calendar', 'Agenda'], ['/contactos', 'users', 'Contactos'], ['/pipeline', 'kanban', 'Pipeline']]],
   ['Marketing', [['/anuncios', 'megaphone', 'Anuncios'], ['/medicion', 'gauge', 'Medición'], ['/difusiones', 'send', 'Difusiones'], ['/dashboard', 'chart', 'Dashboard']]],
   ['Ajustes', [['/automatizaciones', 'zap', 'Automatizaciones'], ['/agente-ia', 'sparkles', 'Agente IA'], ['/whatsapp', 'wa', 'WhatsApp'], ['/equipo', 'team', 'Equipo', true], ['/revision', 'check', 'Revisión', true], ['/configuracion', 'settings', 'Configuración']]],
 ]

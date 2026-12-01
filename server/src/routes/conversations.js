@@ -9,6 +9,7 @@ import { loadConversation, sendOutbound, broadcastConversation, logActivity, sen
 import { aiRespond } from '../services/automations.js'
 import { emitCompany } from '../services/realtime.js'
 import { patchConversation } from '../services/conversationPatch.js'
+import { markReadOnWhatsapp } from '../services/readSync.js'
 import { notifyUser } from '../services/notifications.js'
 import { config } from '../config.js'
 
@@ -107,7 +108,7 @@ conversationsRouter.post('/bulk', requireCompany, async (req, res) => {
     else if (action === 'stage') await patchConversation(conv, { stage_id: Number(value) }, req.user, { broadcast: false })
     else if (action === 'status') await patchConversation(conv, { status: value }, req.user, { broadcast: false })
     else if (action === 'snooze') await patchConversation(conv, { snooze_until: value || null, snooze_note: note }, req.user, { broadcast: false })
-    else if (action === 'read') await db('conversations').where({ id: conv.id }).update({ unread_count: 0 })
+    else if (action === 'read') { await db('conversations').where({ id: conv.id }).update({ unread_count: 0 }); markReadOnWhatsapp(conv.id).catch(() => {}) }
     else if (action === 'tag') await db('conversation_tags').insert({ conversation_id: conv.id, tag_id: Number(value) }).onConflict().ignore()
     else if (action === 'untag') await db('conversation_tags').where({ conversation_id: conv.id, tag_id: Number(value) }).del()
     else return res.status(400).json({ error: 'Acción no válida' })
@@ -215,6 +216,7 @@ conversationsRouter.post('/:id/messages/:msgId/media', canAccess, async (req, re
 
 conversationsRouter.post('/:id/read', canAccess, async (req, res) => {
   await db('conversations').where({ id: req.conv.id }).update({ unread_count: 0 })
+  markReadOnWhatsapp(req.conv.id).catch((e) => console.warn('leído:', e.message)) // también queda leído en el celular
   await broadcastConversation(req.conv.id)
   res.json({ ok: true })
 })

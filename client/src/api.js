@@ -14,7 +14,7 @@ export async function api(path, { method = 'GET', body, params } = {}) {
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     if (res.status === 401) { setToken(null); window.dispatchEvent(new Event('crm:logout')) }
-    throw new Error(data.error || `Error ${res.status}`)
+    throw Object.assign(new Error(data.error || `Error ${res.status}`), { status: res.status, data })
   }
   return data
 }

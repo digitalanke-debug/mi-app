@@ -28,6 +28,7 @@ async function mergeConversations(keep, dup) {
   await db('tasks').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   await db('activity_log').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   await db('notifications').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
+  await db('appointments').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   const keepTags = (await db('conversation_tags').where({ conversation_id: keep.id })).map((t) => t.tag_id)
   for (const t of await db('conversation_tags').where({ conversation_id: dup.id })) {
     if (!keepTags.includes(t.tag_id)) await db('conversation_tags').insert({ conversation_id: keep.id, tag_id: t.tag_id })
@@ -59,6 +60,7 @@ async function mergeContacts(keep, dup) {
   if (keep.source === 'organico' && dup.source && dup.source !== 'organico') { patch.source = dup.source; patch.campaign = dup.campaign }
 
   await db('conversations').where({ contact_id: dup.id }).update({ contact_id: keep.id })
+  await db('appointments').where({ contact_id: dup.id }).update({ contact_id: keep.id })
   for (const r of await db('broadcast_recipients').where({ contact_id: dup.id })) {
     const exists = await db('broadcast_recipients').where({ broadcast_id: r.broadcast_id, contact_id: keep.id }).first()
     if (exists) await db('broadcast_recipients').where({ id: r.id }).del()

@@ -84,6 +84,13 @@ export const metaProvider = {
 
   async status(inst) { return inst.status },
 
+  /** Marca como leído el último mensaje del cliente (Meta marca también los anteriores) */
+  async markRead(inst, jid, ids) {
+    if (!ids.length) return
+    const c = cfgOf(inst)
+    await call(inst, `${c.phone_number_id}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', status: 'read', message_id: ids[ids.length - 1] } })
+  },
+
   async sendText(inst, phone, body) {
     const c = cfgOf(inst)
     const data = await call(inst, `${c.phone_number_id}/messages`, { method: 'POST', body: { messaging_product: 'whatsapp', recipient_type: 'individual', to: phone.replace(/\D/g, ''), type: 'text', text: { preview_url: true, body } } })

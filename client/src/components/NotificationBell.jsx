@@ -4,7 +4,7 @@ import { useRealtime, useStore } from '../store.jsx'
 import { api, ago } from '../api.js'
 import { Icon } from './Icons.jsx'
 
-const TYPE_ICON = { mention: 'note', reminder: 'bell', task: 'calendar' }
+const TYPE_ICON = { mention: 'note', reminder: 'bell', task: 'check', appointment: 'calendar' }
 
 /** Campana con los avisos personales: menciones en notas, recordatorios y tareas que vencen */
 export default function NotificationBell({ compact }) {

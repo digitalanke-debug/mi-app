@@ -15,6 +15,7 @@ import AiAgent from './pages/AiAgent.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import Ads from './pages/Ads.jsx'
 import Checkup from './pages/Checkup.jsx'
+import Calendar from './pages/Calendar.jsx'
 import Team from './pages/Team.jsx'
 import Settings from './pages/Settings.jsx'
 
@@ -29,6 +30,7 @@ function App() {
         <Route path="/bandeja" element={<Inbox />} />
         <Route path="/bandeja/:id" element={<Inbox />} />
         <Route path="/pipeline" element={<Pipeline />} />
+        <Route path="/agenda" element={<Calendar />} />
         <Route path="/contactos" element={<Contacts />} />
         <Route path="/whatsapp" element={<WhatsApp />} />
         <Route path="/automatizaciones" element={<Automations />} />

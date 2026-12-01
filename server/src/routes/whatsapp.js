@@ -12,6 +12,7 @@ import { importEvolutionHistory } from '../services/historyImport.js'
 import { syncWhatsappContacts } from '../services/contactSync.js'
 import { handleInbound } from '../services/inbound.js'
 import { recordPhoneReply } from '../services/phoneReplies.js'
+import { handleReadEvent } from '../services/readSync.js'
 import { recordGreetingAd } from '../services/adReferrals.js'
 import { simulateNewLead, simulateReply, startDemoSimulator, stopDemoSimulator, simulatorRunning } from '../services/demoSimulator.js'
 
@@ -144,6 +145,7 @@ whatsappRouter.post('/webhooks/evolution/:instanceKey', async (req, res) => {
     for (const m of inbound || []) {
       if (m.kind === 'greeting') await recordGreetingAd(inst, m).catch((e) => console.error('Saludo del anuncio:', e.message))
       else if (m.kind === 'outgoing') recordPhoneReply(inst, m).catch((e) => console.error('Respuesta desde el celular:', e.message))
+      else if (m.kind === 'status' || m.kind === 'chat_read') await handleReadEvent(inst, m).catch((e) => console.error('Leído en WhatsApp:', e.message))
       else await handleInbound(inst, m)
     }
   } catch (e) { console.error('Webhook Evolution:', e.message) }

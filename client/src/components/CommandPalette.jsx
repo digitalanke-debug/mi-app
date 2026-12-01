@@ -6,7 +6,7 @@ import { Icon } from './Icons.jsx'
 
 // Pantallas a las que se puede saltar escribiendo su nombre
 const PAGES = [
-  ['/bandeja', 'inbox', 'Bandeja', 'chats mensajes'], ['/contactos', 'users', 'Contactos', 'clientes personas'], ['/pipeline', 'kanban', 'Pipeline', 'embudo etapas ventas'],
+  ['/bandeja', 'inbox', 'Bandeja', 'chats mensajes'], ['/agenda', 'calendar', 'Agenda', 'citas calendario abogados horario bloquear'], ['/contactos', 'users', 'Contactos', 'clientes personas'], ['/pipeline', 'kanban', 'Pipeline', 'embudo etapas ventas'],
   ['/anuncios', 'megaphone', 'Anuncios', 'meta facebook instagram'], ['/medicion', 'gauge', 'Medición', 'meta vs whatsapp desfase'], ['/difusiones', 'send', 'Difusiones', 'masivo campaña'],
   ['/dashboard', 'chart', 'Dashboard', 'reportes estadisticas'], ['/automatizaciones', 'zap', 'Automatizaciones', 'bot menu bienvenida horario'], ['/agente-ia', 'sparkles', 'Agente IA', 'inteligencia artificial'],
   ['/whatsapp', 'wa', 'WhatsApp', 'numeros qr conectar'], ['/equipo', 'team', 'Equipo', 'usuarios asesores clave', true], ['/revision', 'check', 'Revisión', 'diagnostico', true],
@@ -49,6 +49,7 @@ export default function CommandPalette({ onClose }) {
     })
     const actions = [
       { key: 'a-new', icon: 'plus', title: 'Nuevo chat: escribirle a un número', words: 'nuevo chat escribir numero mensaje', run: () => go('/bandeja?nuevo=1') },
+      { key: 'a-cita', icon: 'calendar', title: 'Ver la agenda de citas', words: 'agendar cita calendario abogado', run: () => go('/agenda') },
       { key: 'a-unanswered', icon: 'clock', title: 'Ver chats sin responder', words: 'sin responder esperando pendientes atrasados', run: () => go('/bandeja?filtro=waiting') },
       { key: 'a-snoozed', icon: 'bell', title: 'Ver chats pospuestos (recordatorios)', words: 'pospuestos recordatorios recordarme', run: () => go('/bandeja?filtro=snoozed') },
       { key: 'a-mine', icon: 'inbox', title: 'Ver mis chats', words: 'mis chats asignados mios', run: () => go('/bandeja?filtro=mine') },

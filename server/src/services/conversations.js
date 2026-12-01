@@ -82,6 +82,7 @@ export async function sendOutbound(conversationId, { body, senderType = 'user', 
   const msg = await db('messages').where({ id: msgId }).first()
   emitCompany(conv.company_id, 'message:new', { ...msg, company_id: conv.company_id })
   await broadcastConversation(conversationId)
+  if (senderType === 'user') import('./readSync.js').then((m) => m.markReadOnWhatsapp(conversationId)).catch((e) => console.warn('leído:', e.message))
   return msg
 }
 

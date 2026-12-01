@@ -21,6 +21,8 @@ import { convertStoredVoiceNotes } from './services/conversations.js'
 import { ffmpegAvailable } from './services/audio.js'
 import { broadcastsRouter } from './routes/broadcasts.js'
 import { notificationsRouter } from './routes/notifications.js'
+import { calendarRouter } from './routes/calendar.js'
+import { appointmentRemindersTick } from './services/calendar.js'
 import { remindersTick } from './services/notifications.js'
 import { broadcastTick } from './services/broadcasts.js'
 import { checkInactivity } from './services/automations.js'
@@ -61,6 +63,7 @@ app.use('/api/dashboard', requireAuth, dashboardRouter)
 app.use('/api/marketing', requireAuth, marketingRouter)
 app.use('/api/broadcasts', requireAuth, broadcastsRouter)
 app.use('/api/notifications', requireAuth, notificationsRouter)
+app.use('/api/calendar', requireAuth, calendarRouter)
 app.use('/api', requireAuth, settingsRouter)
 
 // En producción sirve el build del cliente desde el mismo proceso
@@ -86,6 +89,7 @@ if (config.seedOnEmpty) {
 }
 setInterval(broadcastTick, 3000) // difusiones: un mensaje cada 20-45 s por difusión
 setInterval(() => remindersTick().catch((e) => console.error('recordatorios:', e.message)), 60_000) // "Recordarme" y tareas que vencen
+setInterval(() => appointmentRemindersTick().catch((e) => console.error('recordatorios de citas:', e.message)), 60_000)
 setInterval(() => checkInactivity().catch((e) => console.error('inactivity:', e.message)), 60_000)
 // Notas de voz guardadas en OGG: se convierten a MP3 una vez al arrancar (se escuchan también en iPhone y Mac)
 setTimeout(() => convertStoredVoiceNotes().then((r) => r.converted && console.log(`Notas de voz convertidas a MP3: ${r.converted}`)).catch((e) => console.warn('notas de voz:', e.message)), 30_000)

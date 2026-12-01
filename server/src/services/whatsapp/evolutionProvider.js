@@ -22,7 +22,8 @@ async function api(path, { method = 'GET', body } = {}) {
   return data
 }
 
-const EVENTS = ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'MESSAGES_UPSERT', 'SEND_MESSAGE']
+// MESSAGES_UPDATE: entregado/leído de lo que enviamos y lectura en el celular; CHATS_UPDATE: chat leído en el celular
+const EVENTS = ['QRCODE_UPDATED', 'CONNECTION_UPDATE', 'MESSAGES_UPSERT', 'SEND_MESSAGE', 'MESSAGES_UPDATE', 'CHATS_UPDATE']
 // Evolution v2 descarta el webhook si no lleva enabled: true
 const webhookConfig = (inst) => ({ enabled: true, url: `${config.evolution.webhookBase}/api/whatsapp/webhooks/evolution/${inst.instance_key}`, byEvents: false, base64: true, events: EVENTS })
 
@@ -254,6 +255,12 @@ export const evolutionProvider = {
     return data?.base64 ? { base64: data.base64, mime: data.mimetype || data.mimeType || '' } : null
   },
 
+  /** Marca como leídos en WhatsApp (y por lo tanto en el celular) los mensajes del cliente */
+  async markRead(inst, jid, ids) {
+    if (!jid || !ids.length) return
+    await api(`/chat/markMessageAsRead/${inst.instance_key}`, { method: 'POST', body: { readMessages: ids.map((id) => ({ remoteJid: jid, fromMe: false, id })) } })
+  },
+
   async sendText(inst, phone, body) {
     const data = await api(`/message/sendText/${inst.instance_key}`, {
       method: 'POST',
@@ -277,6 +284,24 @@ export const evolutionProvider = {
       else if (state === 'close') await updateInstance(inst.id, { status: 'disconnected', qr_code: null })
       else await updateInstance(inst.id, { status: 'connecting' })
       return null
+    }
+    // Cambios de estado de mensajes: entregado / leído (de lo que enviamos) o leído en el celular (de lo que llegó)
+    if (event === 'MESSAGES_UPDATE') {
+      const items = Array.isArray(data) ? data : [data]
+      return items.map((d) => {
+        const id = d.keyId || d.key?.id || d.id
+        const raw = d.status ?? d.update?.status
+        const status = typeof raw === 'number' ? ({ 2: 'SERVER_ACK', 3: 'DELIVERY_ACK', 4: 'READ', 5: 'PLAYED' })[raw] : String(raw || '').toUpperCase()
+        const jid = d.remoteJid || d.key?.remoteJid
+        if (!id || !status || jid?.endsWith('@g.us')) return null
+        return { kind: 'status', id, fromMe: !!(d.fromMe ?? d.key?.fromMe), status, jid }
+      }).filter(Boolean)
+    }
+    // Chat abierto y leído en el celular: WhatsApp avisa que ya no tiene mensajes sin leer
+    if (event === 'CHATS_UPDATE') {
+      const items = Array.isArray(data) ? data : [data]
+      return items.filter((c) => (c.unreadMessages === 0 || c.unreadCount === 0) && (c.remoteJid || c.id) && !String(c.remoteJid || c.id).endsWith('@g.us'))
+        .map((c) => ({ kind: 'chat_read', jid: c.remoteJid || c.id }))
     }
     if (event === 'MESSAGES_UPSERT') {
       const items = Array.isArray(data) ? data : [data]

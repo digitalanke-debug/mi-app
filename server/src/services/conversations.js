@@ -74,6 +74,7 @@ export async function sendOutbound(conversationId, { body, senderType = 'user', 
   }).returning('id')
   const msgId = row.id ?? row
   const patch = { last_message_at: ts, last_outbound_at: ts, unread_count: 0 }
+  if (senderType === 'user') { patch.last_human_at = ts; patch.reminded_at = null } // una persona respondió: deja de contar la espera
   if (!conv.first_response_at && senderType !== 'system') patch.first_response_at = ts
   if (conv.status === 'closed') patch.status = 'open'
   await db('conversations').where({ id: conversationId }).update(patch)
@@ -122,7 +123,7 @@ export async function sendTemplateMessage(conversationId, { name, language, para
   const ts = now()
   const [row] = await db('messages').insert({ conversation_id: conversationId, direction: 'out', sender_type: 'user', sender_user_id: userId, type: 'text',
     body: body || `[Plantilla ${name}]`, wa_message_id: waId, status, error: errorMsg, created_at: ts }).returning('id')
-  const patch = { last_message_at: ts, last_outbound_at: ts, unread_count: 0 }
+  const patch = { last_message_at: ts, last_outbound_at: ts, last_human_at: ts, reminded_at: null, unread_count: 0 }
   if (!conv.first_response_at) patch.first_response_at = ts
   if (conv.status === 'closed') patch.status = 'open'
   await db('conversations').where({ id: conversationId }).update(patch)

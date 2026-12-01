@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '../store.jsx'
 import { api, fmtDate, SOURCE_LABEL, phoneLabel, formatPhone, isHiddenPhone } from '../api.js'
 import NewChatModal from '../components/NewChat.jsx'
@@ -9,7 +9,8 @@ export default function Contacts() {
   const { companyId, user, toast } = useStore()
   const nav = useNavigate()
   const [list, setList] = useState([])
-  const [q, setQ] = useState('')
+  const [params] = useSearchParams()
+  const [q, setQ] = useState(() => params.get('q') || '')
   const load = () => companyId && api('/contacts', { params: { company_id: companyId, q } }).then(setList)
   useEffect(() => { load() }, [companyId, q])
   const [syncing, setSyncing] = useState(false)

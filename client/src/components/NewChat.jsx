@@ -27,7 +27,7 @@ export default function NewChatModal({ onClose, initial = {} }) {
   const isMeta = inst?.provider === 'meta'
   const firstName = (f.name || '').trim().split(/\s+/)[0] || ''
   const vars = { nombre: firstName, agente: user.name?.split(' ')[0] || '', empresa: company?.name || '', telefono: formatPhone(f.phone) }
-  const useQuick = (id) => { const q = quick.find((x) => String(x.id) === id); if (q) setF((x) => ({ ...x, body: fill(q.body, vars).replace(/\s+([,.!?])/g, '$1') })) }
+  const applyQuick = (id) => { const q = quick.find((x) => String(x.id) === id); if (q) setF((x) => ({ ...x, body: fill(q.body, vars).replace(/\s+([,.!?])/g, '$1') })) }
   const start = async () => {
     setBusy(true)
     try {
@@ -56,7 +56,7 @@ export default function NewChatModal({ onClose, initial = {} }) {
       {isMeta
         ? <div className="alert info">Con la API oficial, WhatsApp solo permite empezar la conversación con una <b>plantilla aprobada</b>. Se crea el chat y ahí eliges la plantilla.</div>
         : <div className="field"><label>Primer mensaje</label>
-            {quick.length > 0 && <select className="select" value="" onChange={(e) => useQuick(e.target.value)}><option value="">Usar una respuesta rápida…</option>{quick.map((q) => <option key={q.id} value={q.id}>/{q.shortcut} · {q.body.slice(0, 60)}</option>)}</select>}
+            {quick.length > 0 && <select className="select" value="" onChange={(e) => applyQuick(e.target.value)}><option value="">Usar una respuesta rápida…</option>{quick.map((q) => <option key={q.id} value={q.id}>/{q.shortcut} · {q.body.slice(0, 60)}</option>)}</select>}
             <textarea className="textarea" placeholder={`¡Hola${firstName ? ` ${firstName}` : ''}! Le escribe ${vars.agente} de ${company?.name || 'la empresa'}…`} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></div>}
     </Modal>
   )

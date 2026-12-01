@@ -56,8 +56,17 @@ export function StoreProvider({ children }) {
     // Informa al servidor cómo tiene los avisos este navegador (se ve en la pantalla Revisión)
     s.on('connect', () => s.emit('prefs', { ...prefsRef.current, permission: 'Notification' in window ? Notification.permission : 'unsupported' }))
     const forward = (event) => (payload) => listeners.current.get(event)?.forEach((fn) => fn(payload))
-    for (const ev of ['message:new', 'message:status', 'conversation:update', 'conversation:removed', 'instance:update', 'notification', 'typing']) s.on(ev, forward(ev))
+    for (const ev of ['message:new', 'message:status', 'conversation:update', 'conversation:removed', 'instance:update', 'notification', 'typing', 'user:notify']) s.on(ev, forward(ev))
     s.on('notification', (n) => toast(n.body, 'warn'))
+    // Aviso personal: mención con @, recordatorio o tarea que vence
+    s.on('user:notify', (n) => {
+      toast(n.body, 'info')
+      const p = prefsRef.current
+      if (p.sound) beep()
+      if (p.notify && 'Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+        try { const w = new Notification(n.type === 'mention' ? 'Te mencionaron' : n.type === 'task' ? 'Tarea pendiente' : 'Recordatorio', { body: n.body.slice(0, 160), tag: `notif-${n.id}` }); w.onclick = () => { window.focus(); if (n.conversation_id) window.location.pathname = `/bandeja/${n.conversation_id}` } } catch {}
+      }
+    })
     s.on('message:new', (m) => {
       if (m.direction !== 'in') return
       const p = prefsRef.current

@@ -73,7 +73,7 @@ export async function handleInbound(inst, { phone, name, body, type = 'text', wa
     conv = await db('conversations').where({ id: row.id ?? row }).first()
     await logActivity(company.id, conv.id, 'conversation.created', { source: contact.source, campaign: contact.campaign, new_contact: isNewContact })
   } else {
-    await db('conversations').where({ id: conv.id }).update({ last_message_at: ts, last_inbound_at: ts, unread_count: (conv.unread_count || 0) + 1, status: 'open' })
+    await db('conversations').where({ id: conv.id }).update({ last_message_at: ts, last_inbound_at: ts, unread_count: (conv.unread_count || 0) + 1, status: 'open', snoozed_until: null }) // si estaba pospuesto, vuelve: el cliente escribió
     conv = await db('conversations').where({ id: conv.id }).first()
   }
 

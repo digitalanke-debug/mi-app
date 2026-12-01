@@ -3,6 +3,8 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useRealtime, useStore, requestNotifications } from '../store.jsx'
 import { api, initials } from '../api.js'
 import { Icon } from './Icons.jsx'
+import CommandPalette, { isMac } from './CommandPalette.jsx'
+import NotificationBell from './NotificationBell.jsx'
 
 // Menú agrupado por tarea, como los CRM grandes: atender, vender/medir y configurar
 const NAV = [
@@ -37,6 +39,13 @@ export default function Layout() {
   useEffect(() => { loadDown() }, [companyId])
   useRealtime('instance:update', (i) => { if (i.company_id === companyId) loadDown() })
   const [open, setOpen] = useState(false)
+  // Búsqueda global: Ctrl/Cmd + K desde cualquier pantalla
+  const [palette, setPalette] = useState(false)
+  useEffect(() => {
+    const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((v) => !v) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const loc = useLocation()
   useEffect(() => { setOpen(false) }, [loc.pathname])
   useEffect(() => { if (prefs.notify) requestNotifications() }, [prefs.notify])
@@ -51,14 +60,17 @@ export default function Layout() {
       <div className="topbar">
         <button className="btn btn-ghost btn-icon" onClick={() => setOpen(true)} aria-label="Menú"><Icon name="menu" size={20} /></button>
         <div className="brand"><div className="logo"><Icon name="wa" size={17} strokeWidth={2} /></div> {company?.name || 'CRM'}</div>
+        <button className="btn btn-ghost btn-icon" aria-label="Buscar" onClick={() => setPalette(true)}><Icon name="search" size={20} /></button>
+        <NotificationBell compact />
         <NavLink to="/bandeja" className="btn btn-ghost btn-icon" aria-label="Bandeja"><Icon name="inbox" size={20} />{unread > 0 && <span className="badge" style={{ marginLeft: 4 }}>{unread}</span>}</NavLink>
       </div>
       <div className={`sidebar-bg ${open ? 'open' : ''}`} onClick={() => setOpen(false)} />
       <aside className={`sidebar ${open ? 'open' : ''}`}>
-        <div className="brand"><div className="logo"><Icon name="wa" size={17} strokeWidth={2} /></div> CRM WhatsApp</div>
+        <div className="brand"><div className="logo"><Icon name="wa" size={17} strokeWidth={2} /></div> CRM WhatsApp<span style={{ marginLeft: 'auto' }}><NotificationBell /></span></div>
         <select className="company-select" value={companyId || ''} onChange={(e) => setCompanyId(Number(e.target.value))}>
           {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        <button className="search-trigger" onClick={() => setPalette(true)}><Icon name="search" size={15} /><span>Buscar…</span><kbd>{isMac() ? '⌘' : 'Ctrl'} K</kbd></button>
         <nav className="nav">
           {NAV.map(([group, items]) => (
             <div key={group} className="nav-group">
@@ -89,6 +101,7 @@ export default function Layout() {
         <Outlet />
       </main>
       {newVersion && <div className="update-bar" role="status">Hay una versión nueva del CRM<button className="btn btn-sm" onClick={() => window.location.reload()}><Icon name="refresh" size={14} /> Recargar</button></div>}
+      {palette && <CommandPalette onClose={() => setPalette(false)} />}
       <div className="toasts">{toasts.map((t) => <div key={t.id} className={`toast ${t.kind}`}>{t.text}</div>)}</div>
     </div>
   )

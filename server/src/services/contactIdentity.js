@@ -27,6 +27,7 @@ async function mergeConversations(keep, dup) {
   await db('notes').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   await db('tasks').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   await db('activity_log').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
+  await db('notifications').where({ conversation_id: dup.id }).update({ conversation_id: keep.id })
   const keepTags = (await db('conversation_tags').where({ conversation_id: keep.id })).map((t) => t.tag_id)
   for (const t of await db('conversation_tags').where({ conversation_id: dup.id })) {
     if (!keepTags.includes(t.tag_id)) await db('conversation_tags').insert({ conversation_id: keep.id, tag_id: t.tag_id })
@@ -37,6 +38,7 @@ async function mergeConversations(keep, dup) {
     last_message_at: max(keep.last_message_at, dup.last_message_at),
     last_inbound_at: max(keep.last_inbound_at, dup.last_inbound_at),
     last_outbound_at: max(keep.last_outbound_at, dup.last_outbound_at),
+    last_human_at: max(keep.last_human_at, dup.last_human_at),
     first_response_at: min(keep.first_response_at, dup.first_response_at),
     unread_count: (keep.unread_count || 0) + (dup.unread_count || 0),
     assigned_user_id: keep.assigned_user_id || dup.assigned_user_id,

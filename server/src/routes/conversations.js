@@ -8,6 +8,9 @@ import { startConversation } from '../services/newChat.js'
 import { loadConversation, sendOutbound, broadcastConversation, logActivity, sendTemplateMessage, retryMessage } from '../services/conversations.js'
 import { aiRespond } from '../services/automations.js'
 import { emitCompany } from '../services/realtime.js'
+import { patchConversation } from '../services/conversationPatch.js'
+import { notifyUser } from '../services/notifications.js'
+import { config } from '../config.js'
 
 export const conversationsRouter = Router()
 
@@ -28,23 +31,103 @@ conversationsRouter.post('/start', requireCompany, async (req, res) => {
   res.json(await startConversation({ companyId: req.companyId, instanceId: Number(instance_id), phone, name, body, user: req.user }))
 })
 
+// Filtros de la bandeja. Los chats pospuestos ("Recordarme") no aparecen en los de trabajo hasta su hora.
+const notSnoozed = (b, at) => b.where((w) => w.whereNull('c.snoozed_until').orWhere('c.snoozed_until', '<=', at))
+const waitingHuman = (b) => b.whereNotNull('c.last_inbound_at').where((w) => w.whereNull('c.last_human_at').orWhereRaw('c.last_human_at < c.last_inbound_at'))
+function applyFilter(query, filter, user) {
+  const at = now()
+  switch (filter) {
+    case 'mine': return notSnoozed(query.where('c.status', 'open').where('c.assigned_user_id', user.id), at)
+    case 'unassigned': return notSnoozed(query.where('c.status', 'open').whereNull('c.assigned_user_id'), at)
+    case 'waiting': return waitingHuman(notSnoozed(query.where('c.status', 'open'), at))
+    case 'snoozed': return query.whereNot('c.status', 'closed').where('c.snoozed_until', '>', at)
+    case 'open': case 'pending': return notSnoozed(query.where('c.status', filter), at)
+    case 'closed': return query.where('c.status', 'closed')
+    default: return query
+  }
+}
+const COUNTED = ['open', 'mine', 'unassigned', 'waiting', 'pending', 'snoozed']
+
 // Cuántos chats hay en cada filtro de la bandeja
 conversationsRouter.get('/counts', requireCompany, async (req, res) => {
-  const rows = await db('conversations').where({ company_id: req.companyId }).groupBy('status').select('status').count('id as n')
-  const by = Object.fromEntries(rows.map((r) => [r.status, Number(r.n)]))
-  const mine = await db('conversations').where({ company_id: req.companyId, status: 'open', assigned_user_id: req.user.id }).count('id as n').first()
-  const unassigned = await db('conversations').where({ company_id: req.companyId, status: 'open' }).whereNull('assigned_user_id').count('id as n').first()
-  res.json({ open: by.open || 0, mine: Number(mine?.n || 0), unassigned: Number(unassigned?.n || 0), pending: by.pending || 0, closed: by.closed || 0 })
+  const out = {}
+  await Promise.all(COUNTED.map(async (f) => {
+    const r = await applyFilter(db('conversations as c').where('c.company_id', req.companyId), f, req.user).count('c.id as n').first()
+    out[f] = Number(r?.n || 0)
+  }))
+  res.json(out)
+})
+
+// Búsqueda global (Ctrl/Cmd + K): contactos por nombre/teléfono/correo/cédula y texto dentro de los mensajes
+conversationsRouter.get('/search', requireCompany, async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 80)
+  if (q.length < 2) return res.json({ contacts: [], messages: [] })
+  const contacts = await db('contacts').where('company_id', req.companyId).where((b) => matchContact(b, q)).orderBy('id', 'desc').limit(8)
+    .select('id', 'name', 'phone', 'wa_jid', 'city')
+  const ids = contacts.map((c) => c.id)
+  const convs = ids.length ? await db('conversations').whereIn('contact_id', ids).where('company_id', req.companyId).orderBy('last_message_at', 'desc')
+    .select('id', 'contact_id', 'status', 'last_message_at') : []
+  for (const c of contacts) { const cv = convs.find((x) => x.contact_id === c.id); c.conversation_id = cv?.id || null; c.status = cv?.status || null; c.last_message_at = cv?.last_message_at || null }
+  let messages = []
+  if (q.length >= 3) {
+    const like = `%${q.replace(/[%_\\]/g, '')}%`
+    messages = await db('messages as m').join('conversations as c', 'c.id', 'm.conversation_id').leftJoin('contacts as ct', 'ct.id', 'c.contact_id')
+      .where('c.company_id', req.companyId).whereNot('m.sender_type', 'system')
+      .modify((b) => (config.dbClient === 'pg' ? b.whereILike('m.body', like) : b.whereLike('m.body', like)))
+      .orderBy('m.created_at', 'desc').limit(10)
+      .select('m.id', 'm.conversation_id', 'm.body', 'm.direction', 'm.created_at', 'ct.name as contact_name', 'ct.phone as contact_phone', 'ct.wa_jid as contact_jid')
+    for (const m of messages) {
+      // Recorte del mensaje alrededor de lo que se buscó
+      const i = m.body.toLowerCase().indexOf(q.toLowerCase())
+      const start = Math.max(0, i - 40)
+      m.snippet = (start > 0 ? '…' : '') + m.body.slice(start, start + 140) + (m.body.length > start + 140 ? '…' : '')
+      delete m.body
+    }
+  }
+  res.json({ contacts, messages })
+})
+
+// Acciones en bloque sobre varios chats: asignar, etiquetar, mover de etapa, cambiar estado, marcar leídos, posponer
+conversationsRouter.post('/bulk', requireCompany, async (req, res) => {
+  const { ids = [], action, value, note } = req.body || {}
+  const list = await db('conversations').where('company_id', req.companyId).whereIn('id', ids.map(Number).filter(Boolean).slice(0, 500))
+  if (!list.length) return res.status(400).json({ error: 'No hay chats seleccionados' })
+  if (action === 'tag' || action === 'untag') {
+    const tag = await db('tags').where({ id: Number(value), company_id: req.companyId }).first()
+    if (!tag) return res.status(400).json({ error: 'Etiqueta no existe' })
+  }
+  if (action === 'assign' && Number(value)) {
+    const member = await db('company_users').where({ company_id: req.companyId, user_id: Number(value) }).first()
+    const admin = await db('users').where({ id: Number(value), role: 'admin' }).first()
+    if (!member && !admin) return res.status(400).json({ error: 'Esa persona no pertenece a la empresa' })
+  }
+  let changed = 0
+  for (const conv of list) {
+    if (action === 'assign') await patchConversation(conv, { assigned_user_id: Number(value) || null }, req.user, { broadcast: false })
+    else if (action === 'stage') await patchConversation(conv, { stage_id: Number(value) }, req.user, { broadcast: false })
+    else if (action === 'status') await patchConversation(conv, { status: value }, req.user, { broadcast: false })
+    else if (action === 'snooze') await patchConversation(conv, { snooze_until: value || null, snooze_note: note }, req.user, { broadcast: false })
+    else if (action === 'read') await db('conversations').where({ id: conv.id }).update({ unread_count: 0 })
+    else if (action === 'tag') await db('conversation_tags').insert({ conversation_id: conv.id, tag_id: Number(value) }).onConflict().ignore()
+    else if (action === 'untag') await db('conversation_tags').where({ conversation_id: conv.id, tag_id: Number(value) }).del()
+    else return res.status(400).json({ error: 'Acción no válida' })
+    await broadcastConversation(conv.id)
+    changed++
+  }
+  res.json({ ok: true, changed })
 })
 
 // Lista de la bandeja
 conversationsRouter.get('/', requireCompany, async (req, res) => {
-  const { status = 'open', assigned, tag, stage, q, mine, ad, limit = 200 } = req.query
+  const { status = 'open', filter, assigned, tag, stage, q, mine, ad, limit = 200 } = req.query
   let query = db('conversations as c').where('c.company_id', req.companyId)
-  if (status !== 'all') query = query.where('c.status', status)
-  if (mine === '1') query = query.where('c.assigned_user_id', req.user.id)
-  if (assigned === 'none') query = query.whereNull('c.assigned_user_id')
-  else if (assigned) query = query.where('c.assigned_user_id', Number(assigned))
+  if (filter) query = applyFilter(query, filter, req.user)
+  else {
+    if (status !== 'all') query = query.where('c.status', status)
+    if (mine === '1') query = query.where('c.assigned_user_id', req.user.id)
+    if (assigned === 'none') query = query.whereNull('c.assigned_user_id')
+  }
+  if (assigned && assigned !== 'none') query = query.where('c.assigned_user_id', Number(assigned))
   if (stage) query = query.where('c.stage_id', Number(stage))
   if (tag) query = query.whereIn('c.id', db('conversation_tags').where('tag_id', Number(tag)).select('conversation_id'))
   // ad=any: llegaron por algún anuncio; ad=<id o título>: por ese anuncio
@@ -55,7 +138,9 @@ conversationsRouter.get('/', requireCompany, async (req, res) => {
     .leftJoin('users as u', 'u.id', 'c.assigned_user_id')
     .leftJoin('pipeline_stages as s', 's.id', 'c.stage_id')
     .leftJoin('whatsapp_instances as w', 'w.id', 'c.instance_id')
-    .orderBy('c.last_message_at', 'desc').limit(Number(limit))
+    // Los chats cuyo recordatorio ya sonó suben como si acabaran de escribir
+    .orderByRaw(config.dbClient === 'pg' ? 'greatest(c.last_message_at, c.reminded_at) desc nulls last' : 'max(coalesce(c.last_message_at, \'\'), coalesce(c.reminded_at, \'\')) desc')
+    .limit(Number(limit))
     .select('c.*', 'ct.name as contact_name', 'ct.phone as contact_phone', 'ct.wa_jid as contact_jid', 'ct.source as contact_source', 'ct.campaign as contact_campaign', 'ct.city as contact_city',
       'u.name as assigned_name', 's.name as stage_name', 's.color as stage_color', 'w.name as instance_name', 'w.provider as instance_provider')
   const ids = rows.map((r) => r.id)
@@ -135,22 +220,7 @@ conversationsRouter.post('/:id/read', canAccess, async (req, res) => {
 })
 
 conversationsRouter.patch('/:id', canAccess, async (req, res) => {
-  const { assigned_user_id, stage_id, status, service, value, ai_enabled } = req.body
-  const patch = {}
-  const conv = req.conv
-  if (assigned_user_id !== undefined) { patch.assigned_user_id = assigned_user_id || null; await logActivity(conv.company_id, conv.id, 'assigned', { to: assigned_user_id }, req.user.id) }
-  if (stage_id !== undefined && stage_id !== conv.stage_id) {
-    patch.stage_id = stage_id; patch.stage_entered_at = now()
-    const st = await db('pipeline_stages').where({ id: stage_id }).first()
-    if (st?.is_won || st?.is_lost) { patch.status = 'closed'; patch.closed_at = now() }
-    await logActivity(conv.company_id, conv.id, 'stage_changed', { to: st?.name }, req.user.id)
-  }
-  if (status !== undefined) { patch.status = status; patch.closed_at = status === 'closed' ? now() : null; await logActivity(conv.company_id, conv.id, `status.${status}`, {}, req.user.id) }
-  if (service !== undefined) patch.service = service
-  if (value !== undefined) patch.value = Number(value) || 0
-  if (ai_enabled !== undefined) patch.ai_enabled = !!ai_enabled
-  if (Object.keys(patch).length) await db('conversations').where({ id: conv.id }).update(patch)
-  res.json(await broadcastConversation(conv.id))
+  res.json(await patchConversation(req.conv, req.body || {}, req.user))
 })
 
 conversationsRouter.post('/:id/tags/:tagId', canAccess, async (req, res) => {
@@ -162,8 +232,22 @@ conversationsRouter.delete('/:id/tags/:tagId', canAccess, async (req, res) => {
   res.json(await broadcastConversation(req.conv.id))
 })
 
+// Nota interna. `mentions`: id de las personas del equipo mencionadas con @ (reciben un aviso)
 conversationsRouter.post('/:id/notes', canAccess, async (req, res) => {
-  const [row] = await db('notes').insert({ conversation_id: req.conv.id, user_id: req.user.id, body: req.body.body }).returning('id')
+  const body = String(req.body?.body || '').trim()
+  if (!body) return res.status(400).json({ error: 'La nota está vacía' })
+  const conv = req.conv
+  const wanted = [...new Set((req.body.mentions || []).map(Number).filter((id) => id && id !== req.user.id))]
+  const team = wanted.length ? await db('users as u').leftJoin('company_users as cu', function () { this.on('cu.user_id', 'u.id').andOn('cu.company_id', db.raw('?', [conv.company_id])) })
+    .whereIn('u.id', wanted).where((b) => b.whereNotNull('cu.user_id').orWhere('u.role', 'admin')).select('u.id') : []
+  const mentions = team.map((u) => u.id)
+  const [row] = await db('notes').insert({ conversation_id: conv.id, user_id: req.user.id, body, mentions: mentions.length ? JSON.stringify(mentions) : null }).returning('id')
+  if (mentions.length) {
+    const contact = await db('contacts').where({ id: conv.contact_id }).first()
+    const who = contact?.name || (contact?.phone ? `+${contact.phone}` : 'un cliente')
+    for (const uid of mentions) await notifyUser({ companyId: conv.company_id, userId: uid, conversationId: conv.id, type: 'mention', byUserId: req.user.id, body: `${req.user.name} te mencionó en el chat con ${who}: "${body.slice(0, 160)}"` })
+    await logActivity(conv.company_id, conv.id, 'note.mention', { count: mentions.length }, req.user.id)
+  }
   res.json(await db('notes').where({ id: row.id ?? row }).first())
 })
 

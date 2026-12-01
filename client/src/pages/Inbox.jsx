@@ -6,26 +6,82 @@ import { Icon } from '../components/Icons.jsx'
 import NewChatModal from '../components/NewChat.jsx'
 import { Modal } from '../components/Layout.jsx'
 
-const FILTERS = [['open', 'Abiertas'], ['mine', 'Mías'], ['unassigned', 'Sin asignar'], ['pending', 'Pendientes'], ['closed', 'Cerradas'], ['all', 'Todas']]
+const FILTERS = [['open', 'Abiertas'], ['mine', 'Mías'], ['waiting', 'Sin responder'], ['unassigned', 'Sin asignar'], ['snoozed', 'Pospuestas'], ['pending', 'Pendientes'], ['closed', 'Cerradas'], ['all', 'Todas']]
+const FILTER_KEYS = FILTERS.map(([k]) => k)
+
+const isSnoozed = (c) => !!c.snoozed_until && new Date(c.snoozed_until).getTime() > Date.now()
+/** Minutos que el cliente lleva esperando una respuesta de una persona del equipo (0 si no espera) */
+const waitingMinutes = (c) => (c.status === 'open' && c.last_inbound_at && (!c.last_human_at || c.last_human_at < c.last_inbound_at) && !isSnoozed(c))
+  ? (Date.now() - new Date(c.last_inbound_at).getTime()) / 60000 : 0
+const WAIT_WARN = 15 // minutos: amarillo
+const WAIT_BAD = 60 // minutos: rojo
+const durLabel = (m) => m < 60 ? `${Math.floor(m)} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 >= 1 ? ` ${Math.floor(m % 60)} min` : ''}` : `${Math.floor(m / 1440)} d`
+const sortKey = (c) => [c.last_message_at || '', c.reminded_at || ''].sort().pop()
+
+function matchesFilter(c, filter, user) {
+  const sn = isSnoozed(c)
+  switch (filter) {
+    case 'open': return c.status === 'open' && !sn
+    case 'mine': return c.status === 'open' && !sn && c.assigned_user_id === user.id
+    case 'unassigned': return c.status === 'open' && !sn && !c.assigned_user_id
+    case 'waiting': return waitingMinutes(c) > 0
+    case 'snoozed': return c.status !== 'closed' && sn
+    case 'pending': return c.status === 'pending' && !sn
+    case 'closed': return c.status === 'closed'
+    default: return true
+  }
+}
+
+/** "hoy 4:00 p. m.", "mañana 9:00 a. m.", "lun 7 dic 9:00 a. m." */
+function whenLabel(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const time = d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+  const today = new Date(); const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1)
+  if (d.toDateString() === today.toDateString()) return `hoy ${time}`
+  if (d.toDateString() === tomorrow.toDateString()) return `mañana ${time}`
+  return `${d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })} ${time}`
+}
+
+/** Opciones rápidas de "Recordarme" (hora del navegador de quien lo pide) */
+function snoozeOptions() {
+  const now = new Date()
+  const at = (days, h) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d }
+  const out = [['En 1 hora', new Date(now.getTime() + 3600_000)], ['En 3 horas', new Date(now.getTime() + 3 * 3600_000)]]
+  if (now.getHours() < 15) out.push(['Esta tarde', at(0, 16)])
+  out.push(['Mañana temprano', at(1, 9)])
+  const toMonday = ((8 - now.getDay()) % 7) || 7
+  if (toMonday > 1) out.push(['El lunes', at(toMonday, 9)])
+  out.push(['En una semana', at(7, 9)])
+  return out.map(([label, d]) => ({ label, iso: d.toISOString() }))
+}
 
 export default function Inbox() {
   const { companyId, user, toast } = useStore()
   const { id } = useParams()
   const nav = useNavigate()
   const [list, setList] = useState([])
-  const [filter, setFilter] = useState('open')
+  const [search, setSearch] = useSearchParams()
+  const [filter, setFilter] = useState(() => (FILTER_KEYS.includes(search.get('filtro')) ? search.get('filtro') : 'open'))
   const [q, setQ] = useState('')
   const [meta, setMeta] = useState({ tags: [], stages: [], users: [], quick: [] })
   const selectedId = id ? Number(id) : null
-  const [search, setSearch] = useSearchParams()
   const adFilter = search.get('anuncio')
+  const [newChat, setNewChat] = useState(false)
+
+  // Accesos desde la búsqueda global: ?filtro=waiting, ?nuevo=1
+  useEffect(() => {
+    const f = search.get('filtro'); const n = search.get('nuevo')
+    if (!f && !n) return
+    if (FILTER_KEYS.includes(f)) setFilter(f)
+    if (n) setNewChat(true)
+    const next = new URLSearchParams(search); next.delete('filtro'); next.delete('nuevo'); setSearch(next, { replace: true })
+  }, [search, setSearch])
 
   const params = useMemo(() => {
     const p = { company_id: companyId, q }
     if (adFilter) { p.ad = adFilter; p.status = 'all'; return p } // chats que llegaron por un anuncio (desde la pantalla Anuncios)
-    if (filter === 'mine') { p.status = 'open'; p.mine = '1' }
-    else if (filter === 'unassigned') { p.status = 'open'; p.assigned = 'none' }
-    else p.status = filter
+    p.filter = filter
     return p
   }, [companyId, filter, q, adFilter])
 
@@ -46,6 +102,9 @@ export default function Inbox() {
       api(`/companies/${companyId}/users`), api('/quick-replies', { params: { company_id: companyId } }),
     ]).then(([tags, pipes, users, quick]) => setMeta({ tags, stages: pipes.flatMap((p) => p.stages), users, quick })).catch(() => {})
   }, [companyId])
+  // Las alertas de tiempo sin responder se actualizan solas cada 30 segundos
+  const [, tick] = useState(0)
+  useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30_000); return () => clearInterval(t) }, [])
 
   // Dos chats de la misma persona se unieron (p. ej. al descubrir su número real)
   useRealtime('conversation:removed', (r) => {
@@ -56,15 +115,30 @@ export default function Inbox() {
     if (c.company_id !== companyId) return
     loadCounts()
     setList((cur) => {
-      const matches = filter === 'all' || (filter === 'mine' ? c.status === 'open' && c.assigned_user_id === user.id : filter === 'unassigned' ? c.status === 'open' && !c.assigned_user_id : c.status === filter)
+      if (adFilter) return cur.map((x) => (x.id === c.id ? c : x))
       const without = cur.filter((x) => x.id !== c.id)
-      if (!matches) return without
-      return [c, ...without].sort((a, b) => (b.last_message_at || '').localeCompare(a.last_message_at || ''))
+      if (!matchesFilter(c, filter, user)) return without
+      return [c, ...without].sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
     })
   })
 
+  // Selección de varios chats para acciones en bloque
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState(() => new Set())
+  const togglePick = (cid) => { setSelecting(true); setPicked((cur) => { const n = new Set(cur); if (n.has(cid)) n.delete(cid); else n.add(cid); return n }) }
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()) }
+  useEffect(() => { stopSelecting() }, [filter, companyId, adFilter])
+  const allPicked = list.length > 0 && list.every((c) => picked.has(c.id))
+  const bulk = async (action, value, label) => {
+    if (!picked.size || value === '') return
+    try {
+      const r = await api('/conversations/bulk', { method: 'POST', body: { company_id: companyId, ids: [...picked], action, value } })
+      toast(`${label}: ${r.changed} ${r.changed === 1 ? 'chat' : 'chats'}`, 'success')
+      stopSelecting(); load(); loadCounts()
+    } catch (e) { toast(e.message, 'error') }
+  }
+
   const [showPanel, setShowPanel] = useState(false)
-  const [newChat, setNewChat] = useState(false)
   useEffect(() => { setShowPanel(false) }, [selectedId])
   return (
     <div className={`inbox ${selectedId ? 'view-chat' : 'view-list'} ${showPanel ? 'show-panel' : ''}`}>
@@ -72,34 +146,99 @@ export default function Inbox() {
         <div className="head">
           <div className="row" style={{ flexWrap: 'nowrap', gap: 8 }}>
             <div className="search" style={{ flex: 1 }}><Icon name="search" size={15} /><input className="input" placeholder="Buscar por nombre o teléfono" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+            <button className={`btn btn-icon ${selecting ? 'btn-primary' : ''}`} title="Seleccionar varios chats" aria-label="Seleccionar varios" aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}><Icon name="checks" size={17} /></button>
             <button className="btn btn-wa btn-icon" title="Nuevo chat: escribirle a un número" aria-label="Nuevo chat" onClick={() => setNewChat(true)}><Icon name="plus" size={17} /></button>
           </div>
           {newChat && <NewChatModal onClose={() => setNewChat(false)} />}
-          <div className="filters">{FILTERS.map(([k, l]) => <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}{counts[k] > 0 && <span className="count">{counts[k]}</span>}</button>)}</div>
+          {!adFilter && <div className="filters">
+            {FILTERS.slice(0, 5).map(([k, l]) => <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'waiting' && counts.waiting > 0 ? 'warn' : ''}`} onClick={() => setFilter(k)}>{l}{counts[k] > 0 && <span className="count">{counts[k]}</span>}</button>)}
+            <select className={`filter-more ${FILTERS.slice(5).some(([k]) => k === filter) ? 'active' : ''}`} aria-label="Más filtros" value={FILTERS.slice(5).some(([k]) => k === filter) ? filter : ''} onChange={(e) => e.target.value && setFilter(e.target.value)}>
+              <option value="">Más…</option>{FILTERS.slice(5).map(([k, l]) => <option key={k} value={k}>{l}{counts[k] > 0 ? ` (${counts[k]})` : ''}</option>)}
+            </select>
+          </div>}
         </div>
+        {selecting && <div className="bulk-bar">
+          <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+            <label className="row small" style={{ gap: 6, cursor: 'pointer' }}><input type="checkbox" checked={allPicked} onChange={() => setPicked(allPicked ? new Set() : new Set(list.map((c) => c.id)))} /> Todos</label>
+            <b className="small">{picked.size ? `${picked.size} ${picked.size === 1 ? 'seleccionado' : 'seleccionados'}` : 'Toca los chats que quieras'}</b>
+            <button className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} onClick={stopSelecting}>Cancelar</button>
+          </div>
+          {picked.size > 0 && <div className="bulk-actions">
+            <select className="select" value="" onChange={(e) => bulk('assign', e.target.value, 'Asignados')}><option value="">Asignar a…</option>{meta.users.filter((u) => u.active !== false && u.active !== 0).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}<option value="0">Sin asignar</option></select>
+            <select className="select" value="" onChange={(e) => bulk('tag', e.target.value, 'Etiqueta agregada')}><option value="">Etiquetar…</option>{meta.tags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+            <select className="select" value="" onChange={(e) => bulk('stage', e.target.value, 'Etapa cambiada')}><option value="">Mover a etapa…</option>{meta.stages.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}</select>
+            <select className="select" value="" onChange={(e) => bulk('snooze', e.target.value, 'Pospuestos')}><option value="">Recordarme…</option>{snoozeOptions().map((o) => <option key={o.label} value={o.iso}>{o.label} ({whenLabel(o.iso)})</option>)}</select>
+            <button className="btn btn-sm" onClick={() => bulk('read', true, 'Marcados como leídos')}><Icon name="checks" size={14} /> Marcar leídos</button>
+            {filter === 'closed' ? <button className="btn btn-sm" onClick={() => bulk('status', 'open', 'Reabiertos')}>Reabrir</button> : <button className="btn btn-sm" onClick={() => bulk('status', 'closed', 'Cerrados')}><Icon name="check" size={14} /> Cerrar</button>}
+          </div>}
+        </div>}
         {adFilter && <div className="ad-filter"><Icon name="megaphone" size={14} /><span>{adFilter === 'any' ? 'Chats que llegaron por anuncios' : `Chats del anuncio: ${search.get('nombre') || adFilter}`}</span>
           <button className="btn btn-ghost btn-sm btn-icon" title="Quitar filtro" onClick={() => setSearch({})}><Icon name="x" size={13} /></button></div>}
         <div className="items">
-          {list.length === 0 && <div className="empty">Sin conversaciones</div>}
-          {list.map((c) => (
-            <div key={c.id} className={`conv-item ${c.id === selectedId ? 'active' : ''} ${c.unread_count > 0 ? 'unread' : ''}`} onClick={() => nav(`/bandeja/${c.id}${window.location.search}`)}>
-              <div className="avatar">{initials(c.contact_name)}</div>
-              <div className="body">
-                <div className="top"><span className="name">{c.contact_name || phoneLabel(c.contact_phone, c.contact_jid)}</span><span className="time">{ago(c.last_message_at)}</span></div>
-                <div className="preview">{c.last_message?.direction === 'out' && <Icon name={c.last_message.sender_type === 'bot' ? 'bot' : 'checks'} size={13} className="muted" />}<span>{c.last_message ? (c.last_message.body || TYPE_LABEL[c.last_message.type] || '—') : '—'}</span></div>
-                <div className="meta">
-                  {c.stage_name && <span className="chip"><span className="dot" style={{ background: c.stage_color }} />{c.stage_name}</span>}
-                  {c.ad && <span className="chip ad-chip" title={`Llegó por el anuncio: ${adTitle(c.ad)}`}><Icon name="megaphone" size={12} /><span>{adTitle(c.ad)}</span></span>}
-                  {c.tags.slice(0, 2).map((t) => <span key={t.id} className="chip tag" style={{ background: t.color }}>{t.name}</span>)}
-                  {c.assigned_name ? <span className="chip">{initials(c.assigned_name)}</span> : <span className="chip" style={{ color: 'var(--warn)' }}>Sin asignar</span>}
-                  {c.unread_count > 0 && <span className="unread" style={{ marginLeft: 'auto' }}>{c.unread_count}</span>}
+          {list.length === 0 && <div className="empty">{filter === 'waiting' ? '¡Al día! Ningún cliente está esperando respuesta.' : filter === 'snoozed' ? 'No hay chats pospuestos. Usa "Recordarme" dentro de un chat para que vuelva a la hora que elijas.' : 'Sin conversaciones'}</div>}
+          {list.map((c) => {
+            const wait = waitingMinutes(c)
+            const level = wait >= WAIT_BAD ? 'bad' : wait >= WAIT_WARN ? 'warn' : ''
+            const isPicked = picked.has(c.id)
+            return (
+              <div key={c.id} className={`conv-item ${c.id === selectedId ? 'active' : ''} ${c.unread_count > 0 ? 'unread' : ''} ${level ? `wait-${level}` : ''} ${isPicked ? 'picked' : ''}`}
+                onClick={() => (selecting ? togglePick(c.id) : nav(`/bandeja/${c.id}${window.location.search}`))}>
+                <div className={`avatar pick ${selecting ? 'selecting' : ''}`} role="checkbox" aria-checked={isPicked} title="Seleccionar" onClick={(e) => { e.stopPropagation(); togglePick(c.id) }}>
+                  {selecting || isPicked ? <span className={`pick-box ${isPicked ? 'on' : ''}`}>{isPicked && <Icon name="check" size={14} strokeWidth={3} />}</span> : initials(c.contact_name)}
+                </div>
+                <div className="body">
+                  <div className="top"><span className="name">{c.contact_name || phoneLabel(c.contact_phone, c.contact_jid)}</span><span className="time">{ago(c.last_message_at)}</span></div>
+                  <div className="preview">{c.last_message?.direction === 'out' && <Icon name={c.last_message.sender_type === 'bot' ? 'bot' : 'checks'} size={13} className="muted" />}<span>{c.last_message ? (c.last_message.body || TYPE_LABEL[c.last_message.type] || '—') : '—'}</span></div>
+                  <div className="meta">
+                    {level && <span className={`chip wait ${level}`} title="Tiempo desde el último mensaje del cliente sin respuesta de una persona del equipo"><Icon name="clock" size={12} />Sin responder {durLabel(wait)}</span>}
+                    {c.reminded_at && <span className="chip remind" title={c.snooze_note || 'Llegó la hora del recordatorio'}><Icon name="bell" size={12} />Recordatorio{c.snooze_note ? `: ${c.snooze_note}` : ''}</span>}
+                    {isSnoozed(c) && <span className="chip snoozed" title={c.snooze_note || ''}><Icon name="clock" size={12} />Vuelve {whenLabel(c.snoozed_until)}</span>}
+                    {c.stage_name && <span className="chip"><span className="dot" style={{ background: c.stage_color }} />{c.stage_name}</span>}
+                    {c.ad && <span className="chip ad-chip" title={`Llegó por el anuncio: ${adTitle(c.ad)}`}><Icon name="megaphone" size={12} /><span>{adTitle(c.ad)}</span></span>}
+                    {c.tags.slice(0, 2).map((t) => <span key={t.id} className="chip tag" style={{ background: t.color }}>{t.name}</span>)}
+                    {c.assigned_name ? <span className="chip" title={`Asignado a ${c.assigned_name}`}>{initials(c.assigned_name)}</span> : <span className="chip" style={{ color: 'var(--warn)' }}>Sin asignar</span>}
+                    {c.unread_count > 0 && <span className="unread" style={{ marginLeft: 'auto' }}>{c.unread_count}</span>}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       </div>
-      {selectedId ? <Chat key={selectedId} id={selectedId} meta={meta} onChanged={load} onBack={() => nav('/bandeja')} onTogglePanel={() => setShowPanel((v) => !v)} /> : <div className="chat"><div className="empty" style={{ margin: 'auto' }}>Selecciona una conversación</div></div>}
+      {selectedId ? <Chat key={selectedId} id={selectedId} meta={meta} onChanged={load} onBack={() => nav('/bandeja')} onTogglePanel={() => setShowPanel((v) => !v)} /> : <div className="chat"><div className="empty" style={{ margin: 'auto' }}>Selecciona una conversación<div className="small muted" style={{ marginTop: 6 }}>Consejo: con <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>K</kbd> buscas cualquier cliente o mensaje</div></div></div>}
+    </div>
+  )
+}
+
+/** Botón "Recordarme": esconde el chat y lo devuelve arriba a la hora elegida, con un aviso */
+function SnoozeButton({ conv, patch }) {
+  const [open, setOpen] = useState(false)
+  const [note, setNote] = useState('')
+  const [custom, setCustom] = useState('')
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [open])
+  const pick = async (iso) => { setOpen(false); await patch({ snooze_until: iso, snooze_note: note.trim() || null }, `Listo: este chat vuelve a tu bandeja ${whenLabel(iso)}`); setNote(''); setCustom('') }
+  const snoozed = isSnoozed(conv)
+  return (
+    <div className="snooze" ref={ref}>
+      <button className={`btn btn-sm ${snoozed ? 'btn-primary' : ''}`} onClick={() => setOpen((v) => !v)} title="Recordarme: esconder el chat y que vuelva a una hora">
+        <Icon name="clock" size={15} /><span className="hide-mobile">{snoozed ? `Vuelve ${whenLabel(conv.snoozed_until)}` : 'Recordarme'}</span>
+      </button>
+      {open && <div className="snooze-menu">
+        <div className="small muted" style={{ padding: '4px 4px 8px' }}>El chat sale de la bandeja y vuelve arriba a esa hora, con un aviso para ti. Si el cliente escribe antes, vuelve de inmediato.</div>
+        <input className="input" placeholder="¿Qué hay que hacer? (opcional) ej. llamar para confirmar cita" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+        <div className="snooze-opts">{snoozeOptions().map((o) => <button key={o.label} onClick={() => pick(o.iso)}><span>{o.label}</span><span className="muted small">{whenLabel(o.iso)}</span></button>)}</div>
+        <div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
+          <input className="input" type="datetime-local" value={custom} onChange={(e) => setCustom(e.target.value)} aria-label="Elegir fecha y hora" />
+          <button className="btn btn-sm btn-primary" disabled={!custom} onClick={() => pick(new Date(custom).toISOString())}>Listo</button>
+        </div>
+        {(snoozed || conv.reminded_at) && <button className="btn btn-sm btn-ghost" style={{ marginTop: 6 }} onClick={() => { setOpen(false); patch({ snooze_until: null }, 'Recordatorio cancelado') }}><Icon name="x" size={13} /> Quitar recordatorio</button>}
+      </div>}
     </div>
   )
 }
@@ -153,7 +292,7 @@ function Chat({ id, meta, onChanged, onBack, onTogglePanel }) {
   const simulateImage = async () => { try { await api(`/whatsapp/demo/media/${id}`, { method: 'POST' }) } catch (e) { toast(e.message, 'error') } }
   const fill = (tpl) => tpl.replace(/{{\s*agente\s*}}/g, user.name.split(' ')[0]).replace(/{{\s*nombre\s*}}/g, (data?.contact?.name || '').split(' ')[0]).replace(/{{\s*empresa\s*}}/g, company?.name || '').replace(/{{\s*telefono\s*}}/g, data?.contact?.phone || '')
   const insertEmoji = (e) => { setText((t) => t + e); setPop(null) }
-  const patch = async (p) => { try { const c = await api(`/conversations/${id}`, { method: 'PATCH', body: p }); setData((d) => ({ ...d, conversation: c })); onChanged() } catch (e) { toast(e.message, 'error') } }
+  const patch = async (p, okMsg) => { try { const c = await api(`/conversations/${id}`, { method: 'PATCH', body: p }); setData((d) => ({ ...d, conversation: c })); onChanged(); if (okMsg) toast(okMsg, 'success') } catch (e) { toast(e.message, 'error') } }
   const aiReply = async () => { setBusy(true); try { const r = await api(`/conversations/${id}/ai-reply`, { method: 'POST' }); if (r.skipped) toast('El agente no respondió (deshabilitado o límite de turnos)', 'warn'); await load() } catch (e) { toast(e.message, 'error') } finally { setBusy(false) } }
   const simulate = async () => { try { await api(`/whatsapp/demo/reply/${id}`, { method: 'POST' }) } catch (e) { toast(e.message, 'error') } }
   const onKey = (e) => {
@@ -178,12 +317,14 @@ function Chat({ id, meta, onChanged, onBack, onTogglePanel }) {
           <div className="avatar">{initials(contact.name)}</div>
           <div><div className="title">{contact.name || contact.phone}</div><div className="sub">{phoneLabel(contact.phone, contact.wa_jid)} · {SOURCE_LABEL[contact.source] || contact.source}{contact.campaign ? ` · ${contact.campaign}` : ''} · {c.instance_name}</div></div>
           <div className="actions" style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+            <SnoozeButton conv={c} patch={patch} />
             <select className="select" style={{ width: 'auto' }} value={c.status} onChange={(e) => patch({ status: e.target.value })}>
               <option value="open">Abierta</option><option value="pending">Pendiente</option><option value="closed">Cerrada</option>
             </select>
             <button className="btn btn-ghost btn-icon side-toggle" onClick={onTogglePanel} aria-label="Detalles"><Icon name="info" size={18} /></button>
           </div>
         </div>
+        {c.reminded_at && <div className="remind-bar"><Icon name="bell" size={15} /><div style={{ flex: 1 }}><b>Recordatorio</b>{c.snooze_note ? `: ${c.snooze_note}` : ' de seguimiento para este chat'}</div><button className="btn btn-sm" onClick={() => patch({ snooze_until: null }, 'Recordatorio atendido')}><Icon name="check" size={13} /> Hecho</button></div>}
         <div className="chat-msgs">
           {adsLoose.map((a) => <AdCard key={a.id} ad={a} />)}
           {messages.map((m) => {
@@ -248,14 +389,23 @@ function SidePanel({ data, meta, patch, reload, onClose }) {
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 30000); return () => clearInterval(t) }, [])
 
   const openMin = c.opened_at ? (Date.now() - new Date(c.opened_at)) / 60000 : 0
-  const waitingMin = c.last_inbound_at && (!c.last_outbound_at || c.last_outbound_at < c.last_inbound_at) ? (Date.now() - new Date(c.last_inbound_at)) / 60000 : 0
+  const waitingMin = c.last_inbound_at && (!c.last_human_at || c.last_human_at < c.last_inbound_at) ? (Date.now() - new Date(c.last_inbound_at)) / 60000 : 0
   const stageMin = c.stage_entered_at ? (Date.now() - new Date(c.stage_entered_at)) / 60000 : 0
   const frt = c.first_response_at && c.opened_at ? (new Date(c.first_response_at) - new Date(c.opened_at)) / 60000 : null
   const dur = (m) => m == null ? '—' : m < 60 ? `${Math.round(m)} min` : m < 1440 ? `${(m / 60).toFixed(1)} h` : `${(m / 1440).toFixed(1)} d`
 
   const addTag = async (tagId) => { if (!tagId) return; try { await api(`/conversations/${c.id}/tags/${tagId}`, { method: 'POST' }); reload() } catch (e) { toast(e.message, 'error') } }
   const rmTag = async (tagId) => { await api(`/conversations/${c.id}/tags/${tagId}`, { method: 'DELETE' }); reload() }
-  const addNote = async () => { if (!note.trim()) return; await api(`/conversations/${c.id}/notes`, { method: 'POST', body: { body: note } }); setNote(''); reload() }
+  const addNote = async () => {
+    if (!note.trim()) return
+    // Se avisa a cada persona cuyo @Nombre quedó escrito en la nota
+    const mentions = meta.users.filter((u) => note.includes(`@${u.name}`)).map((u) => u.id)
+    try {
+      await api(`/conversations/${c.id}/notes`, { method: 'POST', body: { body: note, mentions } })
+      if (mentions.length) toast(`Le avisamos a ${meta.users.filter((u) => mentions.includes(u.id)).map((u) => u.name.split(' ')[0]).join(', ')}`, 'success')
+      setNote(''); reload()
+    } catch (e) { toast(e.message, 'error') }
+  }
   const addTask = async () => { if (!task.trim()) return; await api(`/conversations/${c.id}/tasks`, { method: 'POST', body: { title: task, due_at: new Date(Date.now() + 86400000).toISOString() } }); setTask(''); reload() }
   const toggleTask = async (t) => { await api(`/conversations/tasks/${t.id}`, { method: 'PATCH', body: { done: !t.done } }); reload() }
   const saveContact = async (p) => { try { await api(`/contacts/${contact.id}`, { method: 'PATCH', body: { ...contact, ...p } }); reload(); return true } catch (e) { toast(e.message, 'error'); return false } }
@@ -329,8 +479,8 @@ function SidePanel({ data, meta, patch, reload, onClose }) {
       </div>
       <div className="sec">
         <h3><Icon name="note" size={13} /> Notas internas</h3>
-        {notes.map((n) => <div key={n.id} className="note">{n.body}<div className="by">{n.user_name || 'Sistema'} · {fmtDateTime(n.created_at)}</div></div>)}
-        <div className="row"><input className="input" placeholder="Nueva nota…" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addNote()} /><button className="btn btn-sm btn-icon" onClick={addNote}><Icon name="plus" size={15} /></button></div>
+        {notes.map((n) => <div key={n.id} className="note"><NoteText text={n.body} users={meta.users} /><div className="by">{n.user_name || 'Sistema'} · {fmtDateTime(n.created_at)}</div></div>)}
+        <MentionInput value={note} onChange={setNote} onSubmit={addNote} users={meta.users} />
       </div>
       <div className="sec">
         <h3><Icon name="calendar" size={13} /> Tareas y recordatorios</h3>
@@ -350,6 +500,15 @@ function activityLabel(a) {
   let d = {}
   try { d = typeof a.data === 'string' ? JSON.parse(a.data) : a.data || {} } catch {}
   switch (a.type) {
+    case 'snooze.set': return `Pospuesto hasta ${whenLabel(d.until)}${d.note ? `: ${d.note}` : ''}`
+    case 'snooze.cancel': return 'Recordatorio quitado'
+    case 'snooze.woke': return `Sonó el recordatorio${d.note ? `: ${d.note}` : ''}`
+    case 'note.mention': return 'Nota con mención al equipo'
+    case 'assigned': return 'Chat asignado'
+    case 'stage_changed': return `Etapa: ${d.to || ''}`
+    case 'status.open': return 'Chat reabierto'
+    case 'status.pending': return 'Marcado como pendiente'
+    case 'status.closed': return 'Chat cerrado'
     case 'menu.option': return `Eligió en el menú: ${d.option}. ${d.label}`
     case 'menu.skip': return 'No eligió opción del menú'
     case 'campaign.rule': return `Clasificado por el anuncio: ${d.service || ''} (regla "${d.pattern}")`
@@ -363,6 +522,41 @@ function activityLabel(a) {
     case 'ai.handoff': return 'El agente IA pasó el chat a un asesor'
     default: return a.type
   }
+}
+
+/** Nota interna con las menciones @Nombre resaltadas */
+function NoteText({ text, users }) {
+  const names = users.map((u) => u.name).filter(Boolean).sort((a, b) => b.length - a.length)
+  if (!names.length || !text.includes('@')) return text
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const parts = text.split(new RegExp(`(@(?:${names.map(esc).join('|')}))`, 'g'))
+  return parts.map((p, i) => (i % 2 ? <span key={i} className="mention">{p}</span> : p))
+}
+
+/** Campo de nota: al escribir @ aparece la lista del equipo para avisarle a alguien */
+function MentionInput({ value, onChange, onSubmit, users }) {
+  const [sel, setSel] = useState(0)
+  const ref = useRef(null)
+  const m = /(^|\s)@([^\s@]*)$/.exec(value)
+  const term = m ? m[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') : null
+  const options = term === null ? [] : users.filter((u) => u.active !== false && u.active !== 0 && u.name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(term)).slice(0, 6)
+  useEffect(() => { setSel(0) }, [term])
+  const choose = (u) => { onChange(value.replace(/@([^\s@]*)$/, `@${u.name} `)); ref.current?.focus() }
+  const onKey = (e) => {
+    if (options.length) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setSel((x) => (x + 1) % options.length); return }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setSel((x) => (x - 1 + options.length) % options.length); return }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); choose(options[sel]); return }
+    }
+    if (e.key === 'Enter') onSubmit()
+  }
+  return (
+    <div className="row mention-box" style={{ position: 'relative' }}>
+      {options.length > 0 && <div className="mention-menu">{options.map((u, i) => <div key={u.id} className={i === sel ? 'sel' : ''} onMouseDown={(e) => { e.preventDefault(); choose(u) }}><span className="avatar sm">{initials(u.name)}</span>{u.name}</div>)}</div>}
+      <input ref={ref} className="input" placeholder="Nueva nota… escribe @ para avisarle a alguien" value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} />
+      <button className="btn btn-sm btn-icon" onClick={onSubmit} aria-label="Guardar nota"><Icon name="plus" size={15} /></button>
+    </div>
+  )
 }
 
 /** Anuncio de Meta por el que llegó la persona */

@@ -90,7 +90,7 @@ export async function importEvolutionHistory(inst, { days = 365 } = {}) {
       const [row] = await db('conversations').insert({
         company_id: company.id, instance_id: inst.id, contact_id: contact.id, pipeline_id: pipeline?.id || null, stage_id: firstStage?.id || null,
         status: open ? 'open' : 'closed', opened_at: first.created_at, stage_entered_at: first.created_at, closed_at: open ? null : last.created_at,
-        first_response_at: firstReply?.created_at || null, last_message_at: last.created_at, last_inbound_at: lastIn?.created_at || null, last_outbound_at: lastOut?.created_at || null,
+        first_response_at: firstReply?.created_at || null, last_message_at: last.created_at, last_inbound_at: lastIn?.created_at || null, last_outbound_at: lastOut?.created_at || null, last_human_at: lastOut?.created_at || null,
         unread_count: 0, ai_enabled: false, created_at: first.created_at,
       }).returning('id')
       conv = await db('conversations').where({ id: row.id ?? row }).first()

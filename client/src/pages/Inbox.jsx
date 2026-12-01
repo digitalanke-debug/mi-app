@@ -335,7 +335,7 @@ function Chat({ id, meta, onChanged, onBack, onTogglePanel }) {
                 {sep && <div className="day-sep">{day}</div>}
                 {adsAt(m.id).map((a) => <AdCard key={a.id} ad={a} />)}
                 <div className={`msg ${m.direction} ${m.sender_type}`}>
-                  {m.direction === 'out' && m.sender_type !== 'system' && <div className="who">{m.sender_type === 'bot' ? <><Icon name="bot" size={13} /> Respuesta automática</> : m.sender_name || 'Asesor'}</div>}
+                  {m.direction === 'out' && m.sender_type !== 'system' && <div className="who">{m.sender_type === 'bot' ? <><Icon name="bot" size={13} /> Respuesta automática</> : m.sender_name || (m.sender_type === 'user' ? 'Desde el celular' : 'Asesor')}</div>}
                   <MediaView m={m} onZoom={setLightbox} convId={id} onLoaded={mergeMessage} />
                   {m.body && !(m.type !== 'text' && !m.media_url && /^\[(audio|imagen|video|documento[^\]]*)\]$/.test(m.body)) && <div className={m.media_url ? 'caption' : ''}>{m.body}</div>}
                   <div className="t">{fmtTime(m.created_at)} {m.direction === 'out' && <MsgStatus m={m} />}</div>

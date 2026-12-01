@@ -282,9 +282,20 @@ export const evolutionProvider = {
       const items = Array.isArray(data) ? data : [data]
       const out = []
       // Saludo automático del anuncio: sale a nombre de la empresa (fromMe) y a veces es el que trae la tarjeta
-      for (const m of items.filter((x) => x?.key?.fromMe && !x.key.remoteJid?.endsWith('@g.us'))) {
+      // Lo demás que sale "desde nosotros" son respuestas escritas en el celular (app de WhatsApp): se guardan en el chat
+      for (const m of items.filter((x) => x?.key?.fromMe && !x.key.remoteJid?.endsWith('@g.us') && !x.key.remoteJid?.endsWith('@broadcast') && !x.key.remoteJid?.endsWith('@newsletter'))) {
         const ad = adFromEvolution(m)
-        if (ad) out.push({ kind: 'greeting', phone: phoneFromKey(m.key) || m.key.remoteJid.split('@')[0], jid: phoneFromKey(m.key) ? `${phoneFromKey(m.key)}@s.whatsapp.net` : m.key.remoteJid, lid: lidFromKey(m.key), ad, waMessageId: m.key.id })
+        const who = { phone: phoneFromKey(m.key) || m.key.remoteJid.split('@')[0], jid: phoneFromKey(m.key) ? `${phoneFromKey(m.key)}@s.whatsapp.net` : m.key.remoteJid, lid: lidFromKey(m.key), waMessageId: m.key.id }
+        if (ad) { out.push({ kind: 'greeting', ...who, ad }); continue }
+        const msg = m.message || {}
+        const desc = describeEvolutionMessage(m)
+        if (desc.type === 'text' && !desc.body) continue // reacciones, ediciones, mensajes borrados
+        const inner = msg.ephemeralMessage?.message || msg.documentWithCaptionMessage?.message || msg
+        const mediaMsg = inner.imageMessage || inner.audioMessage || inner.documentMessage || inner.videoMessage || inner.stickerMessage || null
+        const ts = Number(m.messageTimestamp?.low ?? m.messageTimestamp) || 0
+        out.push({ kind: 'outgoing', ...who, type: desc.type, body: desc.type === 'text' ? desc.body : (inner.imageMessage?.caption || inner.videoMessage?.caption || inner.documentMessage?.caption || ''),
+          sentAt: ts ? new Date(ts * 1000).toISOString() : null,
+          media: mediaMsg ? { base64: msg.base64 || m.base64 || null, mime: mediaMsg.mimetype || '', name: mediaMsg.fileName || null } : null })
       }
       return out.concat(items.filter((m) => m?.key && !m.key.fromMe && !m.key.remoteJid?.endsWith('@g.us')).map((m) => {
         const msg = m.message || {}

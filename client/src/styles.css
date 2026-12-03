@@ -609,3 +609,9 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: v
   .cal-grid { min-width: 0; }
   .grid-3 { grid-template-columns: 1fr; }
 }
+/* Selector de fecha con forma de filtro */
+.date-pill { white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 6px 2px 10px; font-size: 13px; color: var(--text-2); background: var(--surface); cursor: pointer; }
+.date-pill input { border: 0; background: transparent; font: inherit; color: var(--text); padding: 2px 0; min-width: 0; }
+.date-pill input:focus-visible { outline: none; box-shadow: none; }
+.date-pill.active, .filters .date-pill:focus-within { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-2); }
+.inbox-list .filters .date-pill { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-2); }

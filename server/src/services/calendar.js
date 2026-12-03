@@ -37,6 +37,15 @@ export function dayBounds(company, offsetDays = 0) {
   return { from: zoned(shift(offsetDays), '00:00', tz).toISOString(), to: zoned(shift(offsetDays + 1), '00:00', tz).toISOString() }
 }
 
+/** Inicio y fin de un día "YYYY-MM-DD" en la zona horaria de la empresa */
+export function dateBounds(company, dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ''))) return null
+  const tz = TZ(company)
+  const [y, m, d] = dateStr.split('-').map(Number)
+  const next = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
+  return { from: zoned(dateStr, '00:00', tz).toISOString(), to: zoned(next, '00:00', tz).toISOString() }
+}
+
 /** "martes 8 de diciembre" y "10:00 a. m." en la zona de la empresa */
 export const dayText = (date, tz) => new Intl.DateTimeFormat('es-CO', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(date))
 export const timeText = (date, tz) => new Intl.DateTimeFormat('es-CO', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(date))

@@ -21,10 +21,11 @@ const durLabel = (m) => m < 60 ? `${Math.floor(m)} min` : m < 1440 ? `${Math.flo
 const sortKey = (c) => [c.last_message_at || '', c.reminded_at || ''].sort().pop()
 
 const dayStart = (offset = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d.getTime() }
-function matchesFilter(c, filter, user) {
+function matchesFilter(c, filter, user, date) {
   const sn = isSnoozed(c)
   const created = new Date(c.created_at).getTime()
   switch (filter) {
+    case 'date': { const from = new Date(`${date}T00:00`).getTime(); return created >= from && created < from + 86400_000 }
     case 'today': return created >= dayStart(0)
     case 'yesterday': return created >= dayStart(-1) && created < dayStart(0)
     case 'open': return c.status === 'open' && !sn
@@ -69,6 +70,8 @@ export default function Inbox() {
   const [list, setList] = useState([])
   const [search, setSearch] = useSearchParams()
   const [filter, setFilter] = useState(() => (FILTER_KEYS.includes(search.get('filtro')) ? search.get('filtro') : 'open'))
+  // Leads de un día elegido en el calendario (filtro "Elegir fecha")
+  const [pickDate, setPickDate] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 2); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` })
   const [q, setQ] = useState('')
   const [meta, setMeta] = useState({ tags: [], stages: [], users: [], quick: [] })
   const selectedId = id ? Number(id) : null
@@ -88,8 +91,9 @@ export default function Inbox() {
     const p = { company_id: companyId, q }
     if (adFilter) { p.ad = adFilter; p.status = 'all'; return p } // chats que llegaron por un anuncio (desde la pantalla Anuncios)
     p.filter = filter
+    if (filter === 'date') p.date = pickDate
     return p
-  }, [companyId, filter, q, adFilter])
+  }, [companyId, filter, q, adFilter, pickDate])
 
   const load = useCallback(() => companyId && api('/conversations', { params }).then(setList).catch((e) => toast(e.message, 'error')), [companyId, params, toast])
   // Contadores de cada filtro (se recargan como máximo una vez por segundo)
@@ -123,7 +127,7 @@ export default function Inbox() {
     setList((cur) => {
       if (adFilter) return cur.map((x) => (x.id === c.id ? c : x))
       const without = cur.filter((x) => x.id !== c.id)
-      if (!matchesFilter(c, filter, user)) return without
+      if (!matchesFilter(c, filter, user, pickDate)) return without
       return [c, ...without].sort((a, b) => sortKey(b).localeCompare(sortKey(a)))
     })
   })
@@ -158,9 +162,12 @@ export default function Inbox() {
           {newChat && <NewChatModal onClose={() => setNewChat(false)} />}
           {!adFilter && <div className="filters">
             {FILTERS.slice(0, 5).map(([k, l]) => <button key={k} className={`${filter === k ? 'active' : ''} ${k === 'waiting' && counts.waiting > 0 ? 'warn' : ''}`} onClick={() => setFilter(k)}>{l}{counts[k] > 0 && <span className="count">{counts[k]}</span>}</button>)}
-            <select className={`filter-more ${FILTERS.slice(5).some(([k]) => k === filter) ? 'active' : ''}`} aria-label="Más filtros" value={FILTERS.slice(5).some(([k]) => k === filter) ? filter : ''} onChange={(e) => e.target.value && setFilter(e.target.value)}>
+            <select className={`filter-more ${FILTERS.slice(5).some(([k]) => k === filter) || filter === 'date' ? 'active' : ''}`} aria-label="Más filtros" value={FILTERS.slice(5).some(([k]) => k === filter) || filter === 'date' ? filter : ''} onChange={(e) => e.target.value && setFilter(e.target.value)}>
               <option value="">Más…</option>{FILTERS.slice(5).map(([k, l]) => <option key={k} value={k}>{l}{counts[k] > 0 ? ` (${counts[k]})` : ''}</option>)}
+              <option value="date">Elegir un día…</option>
             </select>
+            {filter === 'date' && <label className="date-pill" title="Leads que llegaron ese día"><Icon name="calendar" size={14} /> Llegaron el
+              <input type="date" value={pickDate} max={new Date().toISOString().slice(0, 10)} onChange={(e) => e.target.value && setPickDate(e.target.value)} /></label>}
           </div>}
         </div>
         {selecting && <div className="bulk-bar">
@@ -181,7 +188,7 @@ export default function Inbox() {
         {adFilter && <div className="ad-filter"><Icon name="megaphone" size={14} /><span>{adFilter === 'any' ? 'Chats que llegaron por anuncios' : `Chats del anuncio: ${search.get('nombre') || adFilter}`}</span>
           <button className="btn btn-ghost btn-sm btn-icon" title="Quitar filtro" onClick={() => setSearch({})}><Icon name="x" size={13} /></button></div>}
         <div className="items">
-          {list.length === 0 && <div className="empty">{filter === 'today' ? 'Todavía no han llegado leads hoy.' : filter === 'yesterday' ? 'Ayer no llegaron leads.' : filter === 'waiting' ? '¡Al día! Ningún cliente está esperando respuesta.' : filter === 'snoozed' ? 'No hay chats pospuestos. Usa "Recordarme" dentro de un chat para que vuelva a la hora que elijas.' : 'Sin conversaciones'}</div>}
+          {list.length === 0 && <div className="empty">{filter === 'date' ? 'No llegaron leads ese día.' : filter === 'today' ? 'Todavía no han llegado leads hoy.' : filter === 'yesterday' ? 'Ayer no llegaron leads.' : filter === 'waiting' ? '¡Al día! Ningún cliente está esperando respuesta.' : filter === 'snoozed' ? 'No hay chats pospuestos. Usa "Recordarme" dentro de un chat para que vuelva a la hora que elijas.' : 'Sin conversaciones'}</div>}
           {list.map((c) => {
             const wait = waitingMinutes(c)
             const level = wait >= WAIT_BAD ? 'bad' : wait >= WAIT_WARN ? 'warn' : ''

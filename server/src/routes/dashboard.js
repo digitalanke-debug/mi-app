@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { db } from '../db/knex.js'
-import { dayBounds } from '../services/calendar.js'
+import { dayBounds, dateBounds } from '../services/calendar.js'
 import { requireCompany, requireAdmin, userCompanyIds } from '../auth.js'
 
 export const dashboardRouter = Router()
@@ -8,9 +8,10 @@ export const dashboardRouter = Router()
 /** Periodo del reporte: days=hoy|ayer (día calendario en la hora de la empresa) o un número de días hacia atrás */
 async function periodOf(req) {
   const p = String(req.query.days || 30)
-  if (p === 'hoy' || p === 'ayer') {
+  if (p === 'hoy' || p === 'ayer' || /^\d{4}-\d{2}-\d{2}$/.test(p)) {
+    // Un día: hoy, ayer o una fecha elegida (YYYY-MM-DD)
     const co = await db('companies').where({ id: req.companyId }).first()
-    const b = dayBounds(co, p === 'ayer' ? -1 : 0)
+    const b = p === 'hoy' || p === 'ayer' ? dayBounds(co, p === 'ayer' ? -1 : 0) : dateBounds(co, p)
     return { days: 1, since: b.from, until: b.to }
   }
   const days = Number(p) || 30
@@ -47,7 +48,9 @@ dashboardRouter.get('/', requireCompany, async (req, res) => {
     const hourOf = (iso) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: co?.timezone || 'America/Bogota', hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)))
     const byHour = Array.from({ length: 24 }, (_, h) => ({ date: `${h % 12 || 12} ${h < 12 ? 'a. m.' : 'p. m.'}`, n: 0 }))
     for (const c of convs) byHour[hourOf(c.created_at)].n++
-    series = byHour.slice(6, 22)
+    // De 6 a. m. a medianoche; si hubo leads de madrugada, desde esa hora
+    const first = byHour.findIndex((h) => h.n > 0)
+    series = byHour.slice(first >= 0 ? Math.min(6, first) : 6)
   } else {
     const byDay = {}
     for (let i = days - 1; i >= 0; i--) byDay[new Date(Date.now() - i * 86400_000).toISOString().slice(0, 10)] = 0
@@ -85,6 +88,7 @@ dashboardRouter.get('/compare', async (req, res) => {
   const days = Number(p) || 1
   let since = new Date(Date.now() - days * 86400_000).toISOString(), until = new Date(Date.now() + 60_000).toISOString()
   if (p === 'hoy' || p === 'ayer') { const b = dayBounds(null, p === 'ayer' ? -1 : 0); since = b.from; until = b.to } // hora de Colombia
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(p)) { const b = dateBounds(null, p); since = b.from; until = b.to }
   const ids = await userCompanyIds(req.user)
   const companies = await db('companies').whereIn('id', ids).orderBy('name')
   const out = []
@@ -112,7 +116,7 @@ dashboardRouter.get('/export', requireCompany, async (req, res) => {
     .select('c.id', 'ct.name', 'ct.phone', 'ct.source', 'ct.campaign', 'ct.city', 'c.service', 'c.value', 's.name as stage', 'c.status', 'u.name as assigned', 'c.created_at', 'c.first_response_at', 'c.closed_at')
   const header = ['ID', 'Nombre', 'Teléfono', 'Origen', 'Campaña', 'Ciudad', 'Servicio', 'Valor', 'Etapa', 'Estado', 'Asesor', 'Creado', 'Primera respuesta', 'Cerrado']
   res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-  res.setHeader('Content-Disposition', `attachment; filename="leads-${/^(hoy|ayer)$/.test(String(req.query.days)) ? req.query.days : `${Number(req.query.days) || 30}d`}.csv"`)
+  res.setHeader('Content-Disposition', `attachment; filename="leads-${/^(hoy|ayer|\d{4}-\d{2}-\d{2})$/.test(String(req.query.days)) ? req.query.days : `${Number(req.query.days) || 30}d`}.csv"`)
   // Fechas legibles en la hora de la empresa: "2026-12-03 07:40"
   const co = await db('companies').where({ id: req.companyId }).first()
   const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: co?.timezone || 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })

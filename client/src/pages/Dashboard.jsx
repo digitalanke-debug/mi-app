@@ -25,6 +25,7 @@ function Bars({ title, rows, label = (r) => r.name }) {
 export default function Dashboard() {
   const { companyId, company, companies } = useStore()
   const [days, setDays] = useState(30)
+  const isDate = /^\d{4}-\d{2}-\d{2}$/.test(String(days))
   const [d, setD] = useState(null)
   const [cmp, setCmp] = useState([])
   useEffect(() => { if (companyId) api('/dashboard', { params: { company_id: companyId, days } }).then(setD) }, [companyId, days])
@@ -32,16 +33,20 @@ export default function Dashboard() {
   const exportCsv = () => { const a = document.createElement('a'); a.href = `/api/dashboard/export?company_id=${companyId}&days=${days}&t=${getToken()}`; a.download = ''; a.click() }
   if (!d) return <div className="page"><div className="empty">Cargando…</div></div>
   const k = d.kpis
+  const oneDay = days === 'hoy' || days === 'ayer' || isDate
+  const dayName = isDate ? new Date(`${days}T12:00`).toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' }) : ''
   const maxDay = Math.max(1, ...d.series.map((s) => s.n))
   return (
     <div className="page">
       <div className="page-head">
         <div><h1>Dashboard · {company?.name}</h1><div className="sub">Rendimiento comercial de la empresa activa.</div></div>
-        <div className="actions"><div className="filters">{[['hoy', 'Hoy'], ['ayer', 'Ayer'], [7, '7 días'], [30, '30 días'], [90, '90 días']].map(([n, l]) => <button key={n} className={days === n ? 'active' : ''} onClick={() => setDays(n)}>{l}</button>)}</div>
+        <div className="actions"><div className="filters">{[['hoy', 'Hoy'], ['ayer', 'Ayer'], [7, '7 días'], [30, '30 días'], [90, '90 días']].map(([n, l]) => <button key={n} className={days === n ? 'active' : ''} onClick={() => setDays(n)}>{l}</button>)}
+            <label className={`date-pill ${isDate ? 'active' : ''}`} title="Ver un día específico"><Icon name="calendar" size={14} />{isDate ? '' : 'Un día:'}
+              <input type="date" value={isDate ? days : ''} max={new Date().toISOString().slice(0, 10)} onChange={(e) => e.target.value && setDays(e.target.value)} /></label></div>
           <button className="btn" onClick={exportCsv}><Icon name="download" size={15} /> Exportar leads (CSV)</button></div>
       </div>
       <div className="grid-4">
-        <div className="card kpi"><div className="v">{k.total}</div><div className="k">{days === 'hoy' ? 'Leads que llegaron hoy' : days === 'ayer' ? 'Leads que llegaron ayer' : 'Leads nuevos'}</div><div className="d">{k.open} abiertos ahora</div></div>
+        <div className="card kpi"><div className="v">{k.total}</div><div className="k">{days === 'hoy' ? 'Leads que llegaron hoy' : days === 'ayer' ? 'Leads que llegaron ayer' : isDate ? `Leads que llegaron el ${dayName}` : 'Leads nuevos'}</div><div className="d">{k.open} abiertos ahora</div></div>
         <div className="card kpi"><div className="v">{k.conversionRate}%</div><div className="k">Conversión</div><div className="d">{k.won} ganados · {k.lost} perdidos</div></div>
         <div className="card kpi"><div className="v" style={{ color: k.avgFirstResponseMin > 30 ? 'var(--danger)' : 'var(--success)' }}>{k.avgFirstResponseMin ?? '—'} min</div><div className="k">Primera respuesta promedio</div><div className="d">{k.noReply} leads sin responder</div></div>
         <div className="card kpi"><div className="v">{fmtMoney(k.valueWon)}</div><div className="k">Valor ganado</div><div className="d">{fmtMoney(k.pipelineValue)} en pipeline</div></div>
@@ -58,7 +63,7 @@ export default function Dashboard() {
         <div className="card kpi"><div className="v">{k.totalSpend && k.valueWon ? `${(k.valueWon / k.totalSpend).toFixed(1)}x` : '—'}</div><div className="k">Retorno sobre inversión</div><div className="d">valor ganado / inversión</div></div>
       </div>}
       <div className="card">
-        <div className="card-head"><h2>{days === 'hoy' || days === 'ayer' ? 'Leads por hora' : 'Leads por día'}</h2></div>
+        <div className="card-head"><h2>{oneDay ? 'Leads por hora' : 'Leads por día'}</h2></div>
         <div className="card-body"><div className="cols">{d.series.map((s) => <div key={s.date} className="c" style={{ height: `${(s.n / maxDay) * 100}%` }} data-l={`${s.date}: ${s.n}`} />)}</div>
           {d.series.length === 0 && <div className="muted">Sin datos en el periodo</div>}</div>
       </div>

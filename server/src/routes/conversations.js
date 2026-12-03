@@ -12,6 +12,7 @@ import { patchConversation } from '../services/conversationPatch.js'
 import { markReadOnWhatsapp } from '../services/readSync.js'
 import { notifyUser } from '../services/notifications.js'
 import { config } from '../config.js'
+import { dayBounds } from '../services/calendar.js'
 
 export const conversationsRouter = Router()
 
@@ -35,9 +36,12 @@ conversationsRouter.post('/start', requireCompany, async (req, res) => {
 // Filtros de la bandeja. Los chats pospuestos ("Recordarme") no aparecen en los de trabajo hasta su hora.
 const notSnoozed = (b, at) => b.where((w) => w.whereNull('c.snoozed_until').orWhere('c.snoozed_until', '<=', at))
 const waitingHuman = (b) => b.whereNotNull('c.last_inbound_at').where((w) => w.whereNull('c.last_human_at').orWhereRaw('c.last_human_at < c.last_inbound_at'))
-function applyFilter(query, filter, user) {
+function applyFilter(query, filter, user, days = {}) {
   const at = now()
   switch (filter) {
+    // Leads que llegaron hoy / ayer (chats nuevos en la hora de la empresa), en cualquier estado
+    case 'today': return query.where('c.created_at', '>=', days.today.from).where('c.created_at', '<', days.today.to)
+    case 'yesterday': return query.where('c.created_at', '>=', days.yesterday.from).where('c.created_at', '<', days.yesterday.to)
     case 'mine': return notSnoozed(query.where('c.status', 'open').where('c.assigned_user_id', user.id), at)
     case 'unassigned': return notSnoozed(query.where('c.status', 'open').whereNull('c.assigned_user_id'), at)
     case 'waiting': return waitingHuman(notSnoozed(query.where('c.status', 'open'), at))
@@ -47,13 +51,15 @@ function applyFilter(query, filter, user) {
     default: return query
   }
 }
-const COUNTED = ['open', 'mine', 'unassigned', 'waiting', 'pending', 'snoozed']
+const COUNTED = ['open', 'today', 'yesterday', 'mine', 'unassigned', 'waiting', 'pending', 'snoozed']
+const daysOf = async (companyId) => { const co = await db('companies').where({ id: companyId }).first(); return { today: dayBounds(co), yesterday: dayBounds(co, -1) } }
 
 // Cuántos chats hay en cada filtro de la bandeja
 conversationsRouter.get('/counts', requireCompany, async (req, res) => {
   const out = {}
+  const days = await daysOf(req.companyId)
   await Promise.all(COUNTED.map(async (f) => {
-    const r = await applyFilter(db('conversations as c').where('c.company_id', req.companyId), f, req.user).count('c.id as n').first()
+    const r = await applyFilter(db('conversations as c').where('c.company_id', req.companyId), f, req.user, days).count('c.id as n').first()
     out[f] = Number(r?.n || 0)
   }))
   res.json(out)
@@ -122,7 +128,7 @@ conversationsRouter.post('/bulk', requireCompany, async (req, res) => {
 conversationsRouter.get('/', requireCompany, async (req, res) => {
   const { status = 'open', filter, assigned, tag, stage, q, mine, ad, limit = 200 } = req.query
   let query = db('conversations as c').where('c.company_id', req.companyId)
-  if (filter) query = applyFilter(query, filter, req.user)
+  if (filter) query = applyFilter(query, filter, req.user, filter === 'today' || filter === 'yesterday' ? await daysOf(req.companyId) : {})
   else {
     if (status !== 'all') query = query.where('c.status', status)
     if (mine === '1') query = query.where('c.assigned_user_id', req.user.id)

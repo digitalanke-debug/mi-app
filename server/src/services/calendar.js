@@ -28,6 +28,15 @@ export function localDate(date, tz) {
 const weekdayOf = (dateStr) => { const [y, m, d] = dateStr.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay() }
 const localHHMM = (date, tz) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date)
 
+/** Inicio de hoy (y de ayer y mañana) en la zona horaria de la empresa */
+export function dayBounds(company, offsetDays = 0) {
+  const tz = TZ(company)
+  const today = localDate(new Date(), tz)
+  const [y, m, d] = today.split('-').map(Number)
+  const shift = (n) => new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+  return { from: zoned(shift(offsetDays), '00:00', tz).toISOString(), to: zoned(shift(offsetDays + 1), '00:00', tz).toISOString() }
+}
+
 /** "martes 8 de diciembre" y "10:00 a. m." en la zona de la empresa */
 export const dayText = (date, tz) => new Intl.DateTimeFormat('es-CO', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(date))
 export const timeText = (date, tz) => new Intl.DateTimeFormat('es-CO', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(date))

@@ -50,6 +50,7 @@ export default function CommandPalette({ onClose }) {
     const actions = [
       { key: 'a-new', icon: 'plus', title: 'Nuevo chat: escribirle a un número', words: 'nuevo chat escribir numero mensaje', run: () => go('/bandeja?nuevo=1') },
       { key: 'a-cita', icon: 'calendar', title: 'Ver la agenda de citas', words: 'agendar cita calendario abogado', run: () => go('/agenda') },
+      { key: 'a-today', icon: 'inbox', title: 'Ver los leads que llegaron hoy', words: 'leads hoy nuevos llegaron dia seguimiento', run: () => go('/bandeja?filtro=today') },
       { key: 'a-unanswered', icon: 'clock', title: 'Ver chats sin responder', words: 'sin responder esperando pendientes atrasados', run: () => go('/bandeja?filtro=waiting') },
       { key: 'a-snoozed', icon: 'bell', title: 'Ver chats pospuestos (recordatorios)', words: 'pospuestos recordatorios recordarme', run: () => go('/bandeja?filtro=snoozed') },
       { key: 'a-mine', icon: 'inbox', title: 'Ver mis chats', words: 'mis chats asignados mios', run: () => go('/bandeja?filtro=mine') },

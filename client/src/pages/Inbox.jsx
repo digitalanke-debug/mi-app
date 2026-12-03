@@ -7,7 +7,8 @@ import NewChatModal from '../components/NewChat.jsx'
 import AppointmentModal, { STATUS as APPT_STATUS, timeLabel, dayLabel } from '../components/AppointmentModal.jsx'
 import { Modal } from '../components/Layout.jsx'
 
-const FILTERS = [['open', 'Abiertas'], ['mine', 'Mías'], ['waiting', 'Sin responder'], ['unassigned', 'Sin asignar'], ['snoozed', 'Pospuestas'], ['pending', 'Pendientes'], ['closed', 'Cerradas'], ['all', 'Todas']]
+// Los 5 primeros se ven siempre; el resto está en "Más…"
+const FILTERS = [['open', 'Abiertas'], ['today', 'Llegaron hoy'], ['mine', 'Mías'], ['waiting', 'Sin responder'], ['unassigned', 'Sin asignar'], ['snoozed', 'Pospuestas'], ['yesterday', 'Llegaron ayer'], ['pending', 'Pendientes'], ['closed', 'Cerradas'], ['all', 'Todas']]
 const FILTER_KEYS = FILTERS.map(([k]) => k)
 
 const isSnoozed = (c) => !!c.snoozed_until && new Date(c.snoozed_until).getTime() > Date.now()
@@ -19,9 +20,13 @@ const WAIT_BAD = 60 // minutos: rojo
 const durLabel = (m) => m < 60 ? `${Math.floor(m)} min` : m < 1440 ? `${Math.floor(m / 60)} h${m % 60 >= 1 ? ` ${Math.floor(m % 60)} min` : ''}` : `${Math.floor(m / 1440)} d`
 const sortKey = (c) => [c.last_message_at || '', c.reminded_at || ''].sort().pop()
 
+const dayStart = (offset = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + offset); return d.getTime() }
 function matchesFilter(c, filter, user) {
   const sn = isSnoozed(c)
+  const created = new Date(c.created_at).getTime()
   switch (filter) {
+    case 'today': return created >= dayStart(0)
+    case 'yesterday': return created >= dayStart(-1) && created < dayStart(0)
     case 'open': return c.status === 'open' && !sn
     case 'mine': return c.status === 'open' && !sn && c.assigned_user_id === user.id
     case 'unassigned': return c.status === 'open' && !sn && !c.assigned_user_id
@@ -176,7 +181,7 @@ export default function Inbox() {
         {adFilter && <div className="ad-filter"><Icon name="megaphone" size={14} /><span>{adFilter === 'any' ? 'Chats que llegaron por anuncios' : `Chats del anuncio: ${search.get('nombre') || adFilter}`}</span>
           <button className="btn btn-ghost btn-sm btn-icon" title="Quitar filtro" onClick={() => setSearch({})}><Icon name="x" size={13} /></button></div>}
         <div className="items">
-          {list.length === 0 && <div className="empty">{filter === 'waiting' ? '¡Al día! Ningún cliente está esperando respuesta.' : filter === 'snoozed' ? 'No hay chats pospuestos. Usa "Recordarme" dentro de un chat para que vuelva a la hora que elijas.' : 'Sin conversaciones'}</div>}
+          {list.length === 0 && <div className="empty">{filter === 'today' ? 'Todavía no han llegado leads hoy.' : filter === 'yesterday' ? 'Ayer no llegaron leads.' : filter === 'waiting' ? '¡Al día! Ningún cliente está esperando respuesta.' : filter === 'snoozed' ? 'No hay chats pospuestos. Usa "Recordarme" dentro de un chat para que vuelva a la hora que elijas.' : 'Sin conversaciones'}</div>}
           {list.map((c) => {
             const wait = waitingMinutes(c)
             const level = wait >= WAIT_BAD ? 'bad' : wait >= WAIT_WARN ? 'warn' : ''

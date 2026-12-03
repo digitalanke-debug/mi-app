@@ -37,11 +37,11 @@ export default function Dashboard() {
     <div className="page">
       <div className="page-head">
         <div><h1>Dashboard · {company?.name}</h1><div className="sub">Rendimiento comercial de la empresa activa.</div></div>
-        <div className="actions"><div className="filters">{[7, 30, 90].map((n) => <button key={n} className={days === n ? 'active' : ''} onClick={() => setDays(n)}>Últimos {n} días</button>)}</div>
+        <div className="actions"><div className="filters">{[['hoy', 'Hoy'], ['ayer', 'Ayer'], [7, '7 días'], [30, '30 días'], [90, '90 días']].map(([n, l]) => <button key={n} className={days === n ? 'active' : ''} onClick={() => setDays(n)}>{l}</button>)}</div>
           <button className="btn" onClick={exportCsv}><Icon name="download" size={15} /> Exportar leads (CSV)</button></div>
       </div>
       <div className="grid-4">
-        <div className="card kpi"><div className="v">{k.total}</div><div className="k">Leads nuevos</div><div className="d">{k.open} abiertos ahora</div></div>
+        <div className="card kpi"><div className="v">{k.total}</div><div className="k">{days === 'hoy' ? 'Leads que llegaron hoy' : days === 'ayer' ? 'Leads que llegaron ayer' : 'Leads nuevos'}</div><div className="d">{k.open} abiertos ahora</div></div>
         <div className="card kpi"><div className="v">{k.conversionRate}%</div><div className="k">Conversión</div><div className="d">{k.won} ganados · {k.lost} perdidos</div></div>
         <div className="card kpi"><div className="v" style={{ color: k.avgFirstResponseMin > 30 ? 'var(--danger)' : 'var(--success)' }}>{k.avgFirstResponseMin ?? '—'} min</div><div className="k">Primera respuesta promedio</div><div className="d">{k.noReply} leads sin responder</div></div>
         <div className="card kpi"><div className="v">{fmtMoney(k.valueWon)}</div><div className="k">Valor ganado</div><div className="d">{fmtMoney(k.pipelineValue)} en pipeline</div></div>
@@ -58,7 +58,7 @@ export default function Dashboard() {
         <div className="card kpi"><div className="v">{k.totalSpend && k.valueWon ? `${(k.valueWon / k.totalSpend).toFixed(1)}x` : '—'}</div><div className="k">Retorno sobre inversión</div><div className="d">valor ganado / inversión</div></div>
       </div>}
       <div className="card">
-        <div className="card-head"><h2>Leads por día</h2></div>
+        <div className="card-head"><h2>{days === 'hoy' || days === 'ayer' ? 'Leads por hora' : 'Leads por día'}</h2></div>
         <div className="card-body"><div className="cols">{d.series.map((s) => <div key={s.date} className="c" style={{ height: `${(s.n / maxDay) * 100}%` }} data-l={`${s.date}: ${s.n}`} />)}</div>
           {d.series.length === 0 && <div className="muted">Sin datos en el periodo</div>}</div>
       </div>
